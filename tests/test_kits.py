@@ -311,3 +311,34 @@ def test_shopping_buys_what_cooking_takes(env):
     plan_meal(g, date.today(), "Lunch", rid, 2, type("S", (), {"shopping_weekday": 6}), house=house)
     need = rebuild_lists(g, date.today(), 6, house)
     assert need[p["sour"]] == 1 and need[p["chops"]] == 2 and p["salt"] not in need  # a packet each; to taste: none
+
+
+def test_review_all_together_saves_and_adds_every_kit(env):
+    from app.ai import Picks, ProductGuess, RecipeDraft
+    from tests.test_web import ready_import
+    g, house, ai, store, c = env
+    chops, salt = product(g, "pork chops", "piece"), product(g, "salt", place="Spice rack", days=0)
+    bowl = CfeTable(pre=[], ingredients=[Ingredient(qty=1, unit="", name="Pork Chops"),
+                                         Ingredient(qty=1, unit="tsp", name="Salt"),
+                                         Ingredient(qty=1, unit="cup", name="rice")],
+                    ops=[Op(id="o1", label="Mix", inputs=["i0", "i1", "i2"])])
+    a = ready_import(store, RecipeDraft(title="Herby pork chops", servings=2, steps=["Sear"], table=CARD), age=20)
+    b = ready_import(store, RecipeDraft(title="Rice bowl", servings=2, steps=["Mix"], table=bowl), age=10)
+    assert "Review all together" in c.get("/import").text
+    html = c.get("/import/all").text
+    assert html.count('name="key_') == 6  # pork chops and salt are listed once for both recipes
+    assert "In Herby pork chops and Rice bowl" in html and f'<option value="{chops}" selected>' in html
+    r = c.post("/import/all", data={"stock": "1"}, follow_redirects=False)
+    assert r.status_code == 200 and "Pick a product" in r.text and store.get(a) and store.get(b)  # free: none made
+    ai.mode_, ai.picks = "full", Picks(items=[])
+    ai.guess = ProductGuess(generic_name="new thing", is_new_generic=True, stock_unit="g", package_amount=None,
+                            location="Pantry", best_before_days=3, g_per_unit=1)
+    ai.conversion = ConversionGuess(factor=200, explanation="")
+    r = c.post("/import/all", data={"stock": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/inventory?")
+    msg = parse_qs(urlsplit(r.headers["location"]).query)["msg"][0]
+    assert msg.startswith("Saved 2 recipes. Added ") and "to Inventory" in msg
+    assert {x["name"] for x in g.objects("recipes")} >= {"Herby pork chops", "Rice bowl"} and store.all() == []
+    rids = {int(x["id"]) for x in g.objects("recipes") if x["name"] in ("Herby pork chops", "Rice bowl")}
+    assert set(kits(g, house)) == rids  # each recipe's ingredients kept for it
+    assert kits(g, house)[next(i for i in rids if g.get_object("recipes", i)["name"] == "Rice bowl")][chops] == 1

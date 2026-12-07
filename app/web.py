@@ -1110,14 +1110,10 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         lines, skipped = stock_lines(grocy, rid, scale)
         return page(request, "recipe_stock.html", r=r, servings=servings, lines=lines, skipped=skipped)
 
-    @app.post("/recipes/{rid}/stock")
-    def recipe_stock_post(rid: int, servings: int = Form(ge=1)):
-        """Book each ingredient on its product, in its place with its best-before, kept as the recipe's meal kit
-        (added again: it joins the same kit). Each booking is kept as soon as it is made; when Grocy fails part way,
-        the page still gets the Undo for those, and names the ones not added (a retry would add the rest and the
-        first ones again)."""
-        r = recipe_or_404(rid)
-        servings, scale = kit_scale(r, servings)
+    def add_kit(rid: int, servings: int | None) -> tuple[list[str], list[str]]:
+        """Book the recipe's ingredients (for `servings`, else its own) as its meal kit. Returns the bookings made and
+        the names of the products Grocy didn't take (it stops at the first refusal; the ones before it stay)."""
+        servings, scale = kit_scale(recipe_or_404(rid), servings)
         products = {int(p["id"]): p for p in grocy.objects("products")}
         tids, lines = [], stock_lines(grocy, rid, scale)[0]
         with plan_lock:
@@ -1136,11 +1132,20 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                 rebuild()
             except (GrocyError, httpx.HTTPError):
                 log.warning("recipe %s: shopping lists not rebuilt", rid, exc_info=True)
+        return tids, list(dict.fromkeys(products[line["pid"]]["name"] for line in lines[n:]))
+
+    @app.post("/recipes/{rid}/stock")
+    def recipe_stock_post(rid: int, servings: int = Form(ge=1)):
+        """Book each ingredient on its product, in its place with its best-before, kept as the recipe's meal kit
+        (added again: it joins the same kit). Each booking is kept as soon as it is made; when Grocy fails part way,
+        the page still gets the Undo for those, and names the ones not added (a retry would add the rest and the
+        first ones again)."""
+        servings = kit_scale(recipe_or_404(rid), servings)[0]
+        tids, missed = add_kit(rid, servings)
         k = len(tids)
         msg = f"Added {k} ingredient{'s' if k != 1 else ''}." if k else "Nothing to add."
-        if n < len(lines):
-            names = list(dict.fromkeys(products[line["pid"]]["name"] for line in lines[n:]))
-            which = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        if missed:
+            which = missed[0] if len(missed) == 1 else f"{', '.join(missed[:-1])} and {missed[-1]}"
             msg = (msg + " " if k else "") + f"Grocy didn't take {which}; add those by hand."
         return back(f"/recipes/{rid}?" + urlencode([("servings", servings), ("msg", msg)] + [("undo", t) for t in tids]))
 
@@ -1290,6 +1295,92 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         p = next((p for p in store.all() if p.status == "ready"), None)
         return back(f"/import/{p.id}" if p else none)
 
+    # ---- everything waiting, reviewed at once (a meal-kit box) --------------------------------------------------
+    def _ing_key(name: str) -> str:
+        return " ".join(name.lower().split())
+
+    def all_rows(ready: list) -> list[dict]:
+        """One row per ingredient name across the recipes, with the product picked for it (Claude's, kept)."""
+        rows: dict[str, dict] = {}
+        for p in ready:
+            known = dict(p.ai_picks)
+            matches = propose_matches(grocy, ai, p.draft, p.ai_picks)
+            if p.ai_picks != known:
+                store.save(p)  # Claude's picks kept: reloading this page costs nothing
+            for m, ing in zip(matches, p.draft.table.ingredients):
+                r = rows.setdefault(_ing_key(ing.name), {"key": _ing_key(ing.name), "name": ing.name,
+                                                         "product_id": None, "recipes": [], "error": None})
+                r["product_id"] = r["product_id"] or m.product_id
+                if p.draft.title not in r["recipes"]:
+                    r["recipes"].append(p.draft.title)
+        return sorted(rows.values(), key=lambda r: r["name"].lower())
+
+    def all_page(request: Request, rows: list[dict], errors: list[str]):
+        pend = store.all()
+        return page(request, "import_all.html", pending=pend, rows=rows, errors=errors, ai_free=ai.mode() == "free",
+                    generics=sorted(_generics(grocy), key=lambda g: g["name"].lower()),
+                    missing=sum(not r["product_id"] for r in rows),
+                    busy=sum(p.status in ("processing", "reading", "waiting") for p in pend))
+
+    @app.get("/import/all")  # before /import/{pid}
+    def review_all(request: Request):
+        ready = [p for p in store.all() if p.status == "ready"]
+        if not ready:
+            return back("/import")
+        return all_page(request, all_rows(ready), [])
+
+    @app.post("/import/all")
+    async def review_all_post(request: Request):
+        form = await request.form()
+        return await run_in_threadpool(review_all_submit, request, form)  # Grocy/Claude calls block for seconds
+
+    def review_all_submit(request: Request, form):
+        """Save every waiting recipe with the products picked; an ingredient with none gets a new product. With
+        stock=1, each recipe's ingredients are then added to Inventory as its meal kit."""
+        ready = [p for p in store.all() if p.status == "ready"]
+        if not ready:
+            return back("/import")
+        picks = {str(form.get(f"key_{i}")): _int(form.get(f"product_{i}")) for i in range(len(form))
+                 if form.get(f"key_{i}") is not None}
+        rows = all_rows(ready)
+        for r in rows:
+            r["product_id"] = picks.get(r["key"], r["product_id"])
+            if r["product_id"]:
+                continue
+            if ai.mode() == "free":
+                r["error"] = "Pick a product. Claude is paused until the 1st, so it can't make new ones here."
+                continue
+            try:
+                r["product_id"] = create_generic(grocy, ai, http, settings, r["name"])
+            except (ValueError, AIError) as e:
+                r["error"] = str(e)
+        if any(r["error"] for r in rows):
+            return all_page(request, rows, [])
+        product = {r["key"]: r["product_id"] for r in rows}
+        saved, errors = [], []
+        for p in ready:
+            with save_lock:
+                if store.get(p.id) is None:
+                    continue  # saved meanwhile
+                try:
+                    saved.append(save_pending(p, p.draft.table,
+                                              [{"product_id": product[_ing_key(i.name)]} for i in p.draft.table.ingredients],
+                                              p.doubts))
+                except ValueError as e:
+                    errors.append(f"{p.draft.title}: {e}")
+        msg = f"Saved {len(saved)} recipe{'s' if len(saved) != 1 else ''}."
+        if saved and form.get("stock") == "1":
+            added, short = 0, []
+            for rid in saved:
+                tids, missed = add_kit(rid, None)
+                added, short = added + len(tids), short + missed
+            msg += f" Added {added} ingredient{'s' if added != 1 else ''} to Inventory, each kept for its recipe."
+            if short:
+                msg += f" Grocy didn't take {', '.join(dict.fromkeys(short))}; add those by hand."
+        if errors:
+            return all_page(request, all_rows([p for p in store.all() if p.status == "ready"]), [msg] + errors)
+        return back("/inventory?" + urlencode({"msg": msg}) if form.get("stock") == "1" else "/recipes")
+
     @app.get("/import/next")  # before /import/{pid}, which would take "next" as an id
     def review_next():
         return next_review("/import")
@@ -1350,34 +1441,38 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
             rows.append(row)
         errors: list[str] = []
         if action == "save" and not refused:
-            known = dict(p.estimates)
-            amounts = [estimate_amount(grocy, ai, p, r["product_id"], ing.qty, ing.unit) if r["product_id"] else None
-                       for ing, r in zip(table.ingredients, rows)]  # Claude's guesses, never shown or typed
-            if p.estimates != known:
-                store.save(p)  # kept: a failed Save doesn't ask again
-            draft = p.draft.model_copy(update={"table": table})
-            source_url = p.source if p.source.startswith(("http://", "https://")) else None
             with save_lock:  # a double-tapped Save must not create the recipe twice
                 if store.get(pid) is None:
                     return next_review("/recipes")  # the other tap already saved it
                 try:
-                    save_recipe(grocy, draft, [IngredientMatch(i, r["product_id"], a)
-                                               for i, (r, a) in enumerate(zip(rows, amounts))], source_url,
-                                store.pdf_path(pid), photo=store.photo_path(pid), need_table=not p.tableless,
-                                doubts=_standing(p.doubts, p.draft.table, table))
+                    save_pending(p, table, rows, _standing(p.doubts, p.draft.table, table))
                 except ValueError as e:
                     errors.append(str(e))
                 else:
-                    store.delete(pid)  # first: the recipe is saved even if a conversion below fails
-                    for ing, r in zip(table.ingredients, rows):  # the estimates used become the products' conversions
-                        if (factor := p.estimates.get(estimate_key(r["product_id"], ing.unit))) is not None:
-                            try:  # the recipe stands; a refused one is simply not kept
-                                add_conversion(grocy, r["product_id"], ing.unit, factor)
-                            except Exception:
-                                log.warning("could not store the estimate for product %s", r["product_id"],
-                                            exc_info=True)
                     return next_review("/recipes")
         return review_page(request, p, table, rows, errors, _standing(p.doubts, p.draft.table, table))
+
+    def save_pending(p, table: CfeTable, rows: list[dict], doubts: list[dict]) -> int:
+        """Save a reviewed import as a recipe (ValueError when Grocy refuses it), drop the import, and keep the
+        estimates used as the products' conversions. The caller holds save_lock and has checked p is still there."""
+        known = dict(p.estimates)
+        amounts = [estimate_amount(grocy, ai, p, r["product_id"], ing.qty, ing.unit) if r["product_id"] else None
+                   for ing, r in zip(table.ingredients, rows)]  # Claude's guesses, never shown or typed
+        if p.estimates != known:
+            store.save(p)  # kept: a failed Save doesn't ask again
+        draft = p.draft.model_copy(update={"table": table})
+        source_url = p.source if p.source.startswith(("http://", "https://")) else None
+        rid = save_recipe(grocy, draft, [IngredientMatch(i, r["product_id"], a)
+                                         for i, (r, a) in enumerate(zip(rows, amounts))], source_url,
+                          store.pdf_path(p.id), photo=store.photo_path(p.id), need_table=not p.tableless, doubts=doubts)
+        store.delete(p.id)  # first: the recipe is saved even if a conversion below fails
+        for ing, r in zip(table.ingredients, rows):  # the estimates used become the products' conversions
+            if (factor := p.estimates.get(estimate_key(r["product_id"], ing.unit))) is not None:
+                try:  # the recipe stands; a refused one is simply not kept
+                    add_conversion(grocy, r["product_id"], ing.unit, factor)
+                except Exception:
+                    log.warning("could not store the estimate for product %s", r["product_id"], exc_info=True)
+        return rid
 
     @app.post("/import/{pid}/discard")
     def discard(pid: str, then: str = Form("")):

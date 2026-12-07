@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% set ready = pending|selectattr("status", "equalto", "ready")|list %}
+{% macro names(xs) %}{{ xs[0] if xs|length == 1 else xs[:-1]|join(", ") ~ " and " ~ xs[-1] }}{% endmacro %}
+{% block title %}Review all{% endblock %}
+{% block heading %}<h1>Review {{ ready|length }} recipe{{ "s" if ready|length != 1 }} together</h1>{% endblock %}
+{% block content %}
+{% for e in errors %}<p class="card{{ ' error' if not loop.first }}" role="{{ 'status' if loop.first else 'alert' }}">{{ e }}</p>{% endfor %}
+{% if busy %}<p class="card" role="status">{{ busy }} more {{ "is" if busy == 1 else "are" }} still being read. They stay on the import page for later.</p>{% endif %}
+<h2>Recipes</h2>
+<ul class="rows">
+{% for p in ready %}<li class="row">
+  <span class="grow breakable">{{ p.draft.title }}{% if p.doubts %}<br><small class="warn">Some amounts need a check. Open Review alone to fix them, or they stay marked on the recipe.</small>{% endif %}</span>
+  <a class="btn" href="/import/{{ p.id }}" aria-label="Review {{ p.draft.title }} on its own">Review alone</a>
+</li>{% endfor %}
+</ul>
+<form method="post" class="review-main">
+<h2>Ingredients</h2>
+<p class="muted">Each ingredient is listed once, however many recipes use it.{% if not ai_free %} One without a product gets a new one when you save.{% endif %}</p>
+<ul class="rows review-rows">
+{% for r in rows %}{% set i = loop.index0 %}<li class="review-row">
+  <p class="review-text breakable">{{ r.name }}{% if r.recipes|length > 1 %}<br><small class="muted">In {{ names(r.recipes) }}</small>{% endif %}</p>
+  <input type="hidden" name="key_{{ i }}" value="{{ r.key }}">
+  <div class="row">
+    <select name="product_{{ i }}" class="grow" aria-label="Product for {{ r.name }}">
+      <option value="">{{ "Pick a product" if ai_free else "Make a new product" }}</option>
+      {% for g in generics %}<option value="{{ g.id }}"{% if g.id == r.product_id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% if r.error %}<p class="error">{{ r.error }}</p>{% endif %}
+</li>{% endfor %}
+</ul>
+<p class="muted">Add to Inventory puts each recipe's ingredients in stock, kept for that recipe, so you know you have everything for each meal.</p>
+<div class="form-actions"><button class="btn" name="stock" value="0">Save recipes only</button><button class="btn btn-primary" name="stock" value="1">Save and add to Inventory</button></div>
+</form>
+{% endblock %}

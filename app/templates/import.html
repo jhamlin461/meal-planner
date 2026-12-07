@@ -11,6 +11,11 @@
   <label class="field"><span>Web pages, one link per line</span><textarea name="urls" rows="4"></textarea></label>
   <div class="card-actions"><button class="btn btn-primary">Import</button></div>
 </form>
+{% set ready = pending|selectattr("status", "equalto", "ready")|list|length %}
+{% if ready > 1 %}<div class="card">
+  <p>{{ ready }} recipes are ready. Review them on one page and add all their ingredients to Inventory in one go, as with a meal-kit box.</p>
+  <div class="card-actions"><a class="btn btn-primary" href="/import/all">Review all together</a></div>
+</div>{% endif %}
 {% if pending %}
 <h2>Waiting for review</h2>
 <ul class="rows">

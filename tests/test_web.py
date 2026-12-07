@@ -1778,7 +1778,7 @@ def test_review_waiting_link_opens_first_review(env):
     newer = ready_import(store, soup_draft(), age=10)
     older = ready_import(store, soup_draft(), age=60)
     html = c.get("/recipes").text
-    assert re.search(r'<a class="btn" href="/import/next">Review 3 waiting</a>', html)
+    assert 'href="/import"' in html and "Import and review (3 waiting)" in html
     r = c.get("/import/next", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == f"/import/{older}" != f"/import/{newer}"
 
