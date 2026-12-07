@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icon.html" import icon %}
+{% from "_reassign.html" import reassign %}
 {% block title %}Today{% endblock %}
 {% block main_attrs %} class="wide"{% endblock %}
 {% set n = now_items|length %}
@@ -16,6 +17,7 @@
 <article class="card now">
   <h2 class="now-title">{{ icon(it.icon) }}<span class="breakable">{{ it.title }}</span></h2>
   <p class="now-context">{{ it.context }}</p>
+  {% if kind == "chore" %}{{ reassign(id, people, "today") }}{% endif %}
   <div class="card-actions">
     <form method="post" action="/today/{{ kind }}/{{ id }}/snooze"><button class="btn">Snooze 15 min</button></form>
     <form method="post" action="/today/{{ kind }}/{{ id }}/done"><input type="hidden" name="due" value="{{ it.due.date().isoformat() }}"><button class="btn btn-primary">{{ it.verb }}</button></form>

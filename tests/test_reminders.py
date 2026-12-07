@@ -383,3 +383,25 @@ def test_stale_done_leaves_the_current_occurrence_alone(tmp_path):
     assert not complete(g, house, ha, f"chore:{cid}", None, "2026-11-18")
     assert house.reminder(f"chore:{cid}") == before and before.snooze_until == at(19, 18, 20)
     assert len(g.chore_log) == 1
+
+
+def test_reassign_hands_one_turn_to_anyone_home_or_not(tmp_path):
+    from app.reminders import reassign
+    g, house, ha, s, josh, cat = world(tmp_path)
+    ha.states["person.cat"] = "not_home"  # away: can still be handed the turn
+    cid = g.create("chores", {"name": "Scoop the litter boxes", "period_type": "daily", "period_interval": 1,
+                              "assignment_type": "who-least-did-first", "assignment_config": "3"})
+    g.calculate_next_assignments()
+    house.save_reminder(Reminder(f"chore:{cid}", remind_at="18:00"))
+    tick(g, house, ha, s, at(18, 18))
+    assert [m["service"] for m in ha.sent] == [JOSH_PHONE]
+    reassign(g, house, ha, cid, house.person(cat))
+    assert (JOSH_PHONE, f"chore:{cid}") in [tuple(x) for x in ha.cleared]  # Josh's phone no longer shows it
+    assert g.chores_status()[0]["next_execution_assigned_to_user_id"] == 4
+    g.calculate_next_assignments()  # editing any chore recalculates: the hand-off survives
+    assert g.chores_status()[0]["next_execution_assigned_to_user_id"] == 4
+    out = sends(ha, lambda: tick(g, house, ha, s, at(18, 18, 1)))  # reminded straight away, though away
+    assert [m["service"] for m in out] == [CAT_PHONE]
+    assert out[0]["actions"][0][0] == f"HM:done:chore:{cid}:{cat}"
+    g.execute_chore(cid, 4)
+    assert g.chores_status()[0]["next_execution_assigned_to_user_id"] == 3  # one turn only: the rotation goes on

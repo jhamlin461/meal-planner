@@ -260,7 +260,10 @@ class FakeGrocy:
         return out
 
     def _assign(self, c) -> int | None:
-        """Grocy's next assignee: who-least-did-first picks from assignment_config; no-assignment has none."""
+        """Grocy's next assignee: a handed-off turn first, then who-least-did-first picks from assignment_config;
+        no-assignment has none."""
+        if c.get("rescheduled_next_execution_assigned_to_user_id"):
+            return c["rescheduled_next_execution_assigned_to_user_id"]
         if c.get("assignment_type") != "who-least-did-first":
             return None
         ids = [int(x) for x in str(c.get("assignment_config") or "").split(",") if x.strip()]
@@ -274,6 +277,8 @@ class FakeGrocy:
     def execute_chore(self, chore_id, done_by, skipped=False):
         c = self.get_object("chores", chore_id)
         self.chore_log.append({"chore_id": chore_id, "done_by": done_by, "skipped": skipped, "date": self.today})
+        for row in (c, self._table("chores")[chore_id]):  # one turn only
+            row["rescheduled_next_execution_assigned_to_user_id"] = None
         self._table("chores")[chore_id]["next_execution_assigned_to_user_id"] = self._assign(c)  # Grocy recalculates
         if not skipped and int(c.get("consume_product_on_execution") or 0) == 1:
             pid, amt = int(c["product_id"]), float(c.get("product_amount") or 1)

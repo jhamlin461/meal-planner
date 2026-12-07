@@ -365,6 +365,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
             return back("/who")
         now = datetime.now()
         return page(request, "today.html", msg=msg, date=f"{now:%A, %B} {now.day}", ai_paused=ai_mode() == "free",
+                    people=house.people(),
                     **today_view(grocy, house, who, now, ha=ha, warn_days=settings.expiry_warn_days))
 
     # ---- chores, tasks and upkeep (logic in app/home.py) ---------------------------------------------------------
@@ -374,7 +375,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
     @app.get("/home")
     def home(request: Request, msg: str = ""):
         people, today = house.people(), date.today()
-        return page(request, "home.html", msg=msg, chores=hm.chore_rows(grocy, people, today),
+        return page(request, "home.html", msg=msg, people=people, chores=hm.chore_rows(grocy, people, today),
                     tasks=hm.task_rows(grocy, people, today), upkeep=hm.upkeep_rows(grocy, today))
 
     @app.post("/home/starters")
@@ -408,6 +409,17 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
     @app.post("/home/chores/{cid}/skip")
     def chore_skip_post(request: Request, cid: int, due: str | None = Form(None)):
         return home_back("Skipped." if done(request, "chore", cid, due, skipped=True) else "Already done.")
+
+    @app.post("/home/chores/{cid}/reassign")
+    def chore_reassign(cid: int, who: str = Form(""), back_to: str = Form("", alias="back")):
+        p = hm._person(house.people(), who)
+        if p is None:
+            msg = "Pick who should do it."
+        else:
+            existing("chores", cid)
+            rm.reassign(grocy, house, ha, cid, p)
+            msg = f"{p.name} has this turn."
+        return back("/?" + urlencode({"msg": msg})) if back_to == "today" else home_back(msg)
 
     @app.post("/home/tasks/{tid}/done")
     def task_done_post(request: Request, tid: int, due: str | None = Form(None)):

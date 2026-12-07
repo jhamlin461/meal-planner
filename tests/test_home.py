@@ -324,3 +324,23 @@ def test_deletes_ask_first(hv):
                       (f"/home/upkeep/{bid}", "upkeep item")):
         assert f"""onsubmit="return confirm('Delete this {noun}?')\"""" in c.get(url).text, url
     assert f"""action="/home/people/{pa}/delete" onsubmit="return confirm('Remove this person?')\"""" in c.get("/home/people").text
+
+
+def test_reassign_from_chores_and_today(hv):
+    g, house, c, (pa, a), (pb, b) = hv
+    cid = g.create("chores", {"name": "Mop", "period_type": "daily", "assignment_type": "who-least-did-first",
+                              "assignment_config": str(a)})
+    g.calculate_next_assignments()
+    html = c.get("/home").text
+    assert f'action="/home/chores/{cid}/reassign"' in html and f'<option value="{pb}">Cat</option>' in html
+    r = c.post(f"/home/chores/{cid}/reassign", data={"who": str(pb)})
+    assert r.status_code == 303 and "Cat has this turn" in unquote_plus(r.headers["location"])
+    assert g.chores_status()[0]["next_execution_assigned_to_user_id"] == b
+    assert "Cat&#39;s turn" in c.get("/home").text
+    r = c.post(f"/home/chores/{cid}/reassign", data={"who": "999"})
+    assert "Pick who" in unquote_plus(r.headers["location"]) and g.chores_status()[0]["next_execution_assigned_to_user_id"] == b
+    r = c.post(f"/home/chores/{cid}/reassign", data={"who": str(pa), "back": "today"})
+    assert r.headers["location"].startswith("/?") and g.chores_status()[0]["next_execution_assigned_to_user_id"] == a
+    house.save_reminder(house.reminder(f"chore:{cid}"))  # remind_at 09:00 default; Today shows it once fired
+    today = c.get("/", cookies={"who": "kitchen"}).text
+    assert f'action="/home/chores/{cid}/reassign"' in today

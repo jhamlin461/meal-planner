@@ -258,6 +258,16 @@ def snooze(house: HouseStore, ha, key: str, now: datetime, minutes: int = 15) ->
     _report(house, errors)
 
 
+def reassign(grocy, house: HouseStore, ha, chore_id: int, person: Person) -> None:
+    """Hand this turn of a chore to `person`, home or not. Grocy keeps the hand-off until the next Done or Skip, then
+    the rotation goes on. Phones already told are cleared and the sent state reset, so the next tick reminds `person`."""
+    with LOCK:
+        grocy.update("chores", chore_id, {"rescheduled_next_execution_assigned_to_user_id": person.grocy_user_id})
+        grocy.calculate_next_assignments()
+        errors = _clear(house, ha, house.reminder(f"chore:{chore_id}"), drop=False)
+    _report(house, errors)
+
+
 def action(grocy, house: HouseStore, ha, action_id: str, now: datetime) -> str | None:
     """A phone's Done or Snooze button (`HM:<done|snooze>:<kind>:<id>:<person id>`). It acts only on the occurrence
     that phone was told about (sent_for): if someone already did it, it only clears the phones.

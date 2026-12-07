@@ -1,0 +1,11 @@
+{# Hand this turn of a chore to anyone, home or not; the rotation goes on after it. back="today" returns to Today. #}
+{% macro reassign(cid, people, back="") %}{% if people %}
+<details class="reassign"><summary>Reassign</summary>
+  <form class="inline" method="post" action="/home/chores/{{ cid }}/reassign">
+    {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+    <label for="reassign-{{ cid }}">Give this turn to</label>
+    <span class="inline-group"><select id="reassign-{{ cid }}" name="who">{% for p in people %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
+    <button class="btn">Reassign</button></span>
+  </form>
+</details>
+{% endif %}{% endmacro %}
