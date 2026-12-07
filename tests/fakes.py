@@ -132,6 +132,11 @@ class FakeGrocy:
         self.stock.setdefault(product_id, []).append(e)
         return self._book("add", [(e, amount)]), [(e["stock_id"], amount)]
 
+    def set_best_before(self, entry, best_before):
+        for e in self.stock.get(int(entry["product_id"]), []):
+            if e["stock_id"] == entry["stock_id"]:
+                e["best_before_date"] = best_before.isoformat()
+
     def consume(self, product_id, amount, stock_entry_id=None):
         """Own stock first, then its sub products (Grocy's allow_subproduct_substitution, which app.grocy sends), each
         in Grocy's default order (soonest best-before first); with `stock_entry_id`, only that entry's rows (a split

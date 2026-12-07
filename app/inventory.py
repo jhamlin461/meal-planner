@@ -316,6 +316,29 @@ def best_before(p: dict, today: date | None = None) -> date | None:
     return (today or date.today()) + timedelta(days=days) if days > 0 else None
 
 
+KIT_DAYS = 7  # ponytail: a box a week; make it a setting if deliveries change
+
+
+def kit_best_before(p: dict, today: date | None = None) -> date | None:
+    """A meal kit's best-before: its sealed food keeps until the next box comes, a week, or longer when the product
+    keeps longer; None for a product that never expires."""
+    days = int(float(p.get("default_best_before_days") or 0))  # -1 = never expires
+    return None if days < 0 else (today or date.today()) + timedelta(days=max(days, KIT_DAYS))
+
+
+def extend_kits(grocy, house) -> int:
+    """Kit entries added with the product's own shorter shelf life get a week from the day they were added. Returns
+    how many changed; one already a week or more out (never-expiring stock included) is left alone."""
+    added = {k["stock_id"]: date.fromisoformat(str(k["added"])[:10]) for k in house.kit_items() if k.get("stock_id")}
+    n = 0
+    for e in grocy.stock_entries():
+        day, bb = added.get(e.get("stock_id")), str(e.get("best_before_date") or "")[:10]
+        if day and bb and date.fromisoformat(bb) < day + timedelta(days=KIT_DAYS):
+            grocy.set_best_before(e, day + timedelta(days=KIT_DAYS))
+            n += 1
+    return n
+
+
 def _counted_in_packets(p: dict, stock: str, m: measure.Measure) -> bool:
     """A product counted in pieces of packets ("sauce packet"): a packet is one piece of it."""
     return stock == "piece" and (is_packaging(m.word) or any(is_packaging(w) for w in p.get("name", "").lower().split()))

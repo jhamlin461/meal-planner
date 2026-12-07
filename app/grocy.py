@@ -145,6 +145,14 @@ class Grocy:
         self._req("POST", f"/stock/products/{product_id}/transfer",
                   json={"amount": amount, "location_id_from": from_location, "location_id_to": to_location})
 
+    def set_best_before(self, entry: dict, best_before: date) -> None:
+        """Change one stock entry's best-before. Grocy's edit takes the whole entry (a field left out is blanked), so
+        the rest goes back as it is."""
+        body = {k: entry.get(k) for k in ("amount", "location_id", "shopping_location_id", "price", "purchased_date",
+                                          "note")}
+        body |= {"best_before_date": best_before.isoformat(), "open": int(float(entry.get("open") or 0))}
+        self._req("PUT", f"/stock/entry/{entry['id']}", json=body)
+
     def set_amount(self, product_id: int, new_amount: float) -> None:
         self._req("POST", f"/stock/products/{product_id}/inventory", json={"new_amount": new_amount})
 

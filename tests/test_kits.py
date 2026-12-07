@@ -97,7 +97,7 @@ def test_add_ingredients_books_scaled_amounts(env):
     q = parse_qs(urlsplit(r.headers["location"]).query)
     assert urlsplit(r.headers["location"]).path == f"/recipes/{rid}" and q["msg"] == ["Added 3 ingredients."]
     assert len(q["undo"]) == 3
-    soon = (date.today() + timedelta(days=5)).isoformat()
+    soon = (date.today() + timedelta(days=7)).isoformat()  # a kit keeps for the week, past the 5-day shelf life
     fridge = ids(g).location["Fridge"]
     got = {e["product_id"]: (e["amount"], e["location_id"], e["best_before_date"]) for e in g.stock_entries()}
     assert got == {p["sauce"]: (45, fridge, soon), p["sour"]: (1.5, fridge, soon), p["chops"]: (3, fridge, soon)}
@@ -433,3 +433,23 @@ def test_cooked_it_on_the_recipe_page_takes_the_servings_shown(env):
     again = c.post(f"/recipes/{rid}/cook", data={"servings": 4}, follow_redirects=False)  # a second tap
     assert "Already taken out" in parse_qs(urlsplit(again.headers["location"]).query)["msg"][0]
     assert sum(e["amount"] for e in g.stock[p["chops"]]) == 6
+
+
+def test_kit_food_keeps_for_the_week_until_the_next_box(env):
+    from app.inventory import KIT_DAYS, extend_kits
+    g, house, _, _, c = env
+    rid, p = chops_recipe(g)
+    g.update("products", p["chops"], {"default_best_before_days": 2})  # fresh meat, on its own
+    add_kit(c, rid, 2)
+    chops = next(e for e in g.stock_entries() if e["product_id"] == p["chops"])
+    assert chops["best_before_date"] == (date.today() + timedelta(days=KIT_DAYS)).isoformat()  # sealed in the box
+    from app.inventory import kit_best_before
+    assert kit_best_before({"default_best_before_days": -1}) is None  # never expires stays so
+    assert kit_best_before({"default_best_before_days": 30}, date(2026, 1, 1)) == date(2026, 1, 31)  # keeps longer
+    # a kit added before this: its 2-day date comes up to a week from the day it was added
+    sauce = next(e for e in g.stock_entries() if e["product_id"] == p["sauce"])
+    for e in g.stock[p["sauce"]]:
+        e["best_before_date"] = (date.today() + timedelta(days=2)).isoformat()
+    assert extend_kits(g, house) == 1
+    assert g.stock[p["sauce"]][0]["best_before_date"] == (date.today() + timedelta(days=KIT_DAYS)).isoformat()
+    assert extend_kits(g, house) == 0  # once done, nothing more

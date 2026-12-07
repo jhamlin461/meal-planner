@@ -44,7 +44,7 @@ from app.importer import (BATCH_MIN, FILL_RETRY, IngredientMatch, PendingStore, 
 from app.mealplan import cook, plan_meal, take_out, unplan_meal, week_view
 from app.qty import is_packaging, parse_qty
 from app.nutrition import recipe_macros
-from app.inventory import (add_place, best_before, clear_stock, default_place, free_stock, kits, move_family, places,
+from app.inventory import (add_place, best_before, clear_stock, extend_kits, kit_best_before, default_place, free_stock, kits, move_family, places,
                            own_free, remove_place, remove_product, rename_place, rows, set_total, stock_lines, use,
                            why_not_remove)
 from app.setup_grocy import SECTIONS, bootstrap, ids, supplies_group
@@ -1126,7 +1126,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
             for n, line in enumerate(lines):
                 try:
                     tid, entries = grocy.add_stock_entries(line["pid"], line["amount"],
-                                                           best_before(products[line["pid"]]), line["loc"])
+                                                           kit_best_before(products[line["pid"]]), line["loc"])
                 except (GrocyError, httpx.HTTPError):
                     log.warning("recipe %s: adding product %s failed", rid, line["pid"], exc_info=True)
                     break
@@ -1723,6 +1723,10 @@ def main_app() -> FastAPI:
     except Exception:
         log.warning("could not set up Grocy; starting anyway (the worker tries again)", exc_info=True)
         setup = lambda: bootstrap(grocy)  # noqa: E731
+    try:  # kits added before they kept for the week; once done, this finds nothing to change
+        extend_kits(grocy, house)
+    except Exception:
+        log.warning("could not extend meal kits' best-before dates", exc_info=True)
     # batch reads, queued imports after the 1st, amounts saved without one; the setup until it succeeds
     start_worker(store, ai, http, grocy, setup=setup)
     if ha is not None:
