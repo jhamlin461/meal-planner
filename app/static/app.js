@@ -7,6 +7,27 @@ if (document.querySelector("[data-wakelock]")) {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") lock(); });
 }
 
+// A part of the page that changes while something is read in the background (data-poll="<seconds>" on an element
+// with an id): fetch the page quietly and swap in only that part when it has changed, so nothing flickers or loses
+// what's being typed. The new copy's data-poll sets the next check; without one, checking stops. A page that no
+// longer has the part (a recipe that finished reading) is loaded once, in full.
+function poll(id) {
+  const el = document.getElementById(id);
+  const secs = Number(el?.dataset.poll);
+  if (!secs) return;
+  setTimeout(async () => {
+    try {
+      const r = await fetch(location.href, {cache: "no-store"});
+      if (!r.ok) return poll(id);
+      const fresh = new DOMParser().parseFromString(await r.text(), "text/html").getElementById(id);
+      if (!fresh) return location.reload();
+      if (fresh.outerHTML !== el.outerHTML) el.replaceWith(document.adoptNode(fresh));
+    } catch { /* offline for a moment: try again next time */ }
+    poll(id);
+  }, secs * 1000);
+}
+document.querySelectorAll("[data-poll][id]").forEach((el) => poll(el.id));
+
 const toastEl = document.getElementById("toast");
 let toastTimer;
 function toast(text) {

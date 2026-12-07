@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "_icon.html" import icon %}
 {% block title %}Import{% endblock %}
-{% block head %}{% if refresh %}<meta http-equiv="refresh" content="{{ refresh }}">{% endif %}{% endblock %}
+{# app.js checks quietly and swaps in only the list below; the reload is for browsers without JavaScript #}
+{% block head %}{% if refresh %}<noscript><meta http-equiv="refresh" content="{{ refresh }}"></noscript>{% endif %}{% endblock %}
 {% block heading %}<h1>Import recipes</h1>{% endblock %}
 {% block content %}
 <form method="post" enctype="multipart/form-data" class="card">
@@ -11,6 +12,7 @@
   <label class="field"><span>Web pages, one link per line</span><textarea name="urls" rows="4"></textarea></label>
   <div class="card-actions"><button class="btn btn-primary">Import</button></div>
 </form>
+<div id="waiting"{% if refresh %} data-poll="{{ refresh }}"{% endif %}>
 {% set ready = pending|selectattr("status", "equalto", "ready")|list|length %}
 {% if ready > 1 %}<div class="card">
   <p>{{ ready }} recipes are ready. Review them on one page and add all their ingredients to Inventory in one go, as with a meal-kit box.</p>
@@ -26,4 +28,5 @@
 </li>
 {% endfor %}</ul>
 {% endif %}
+</div>
 {% endblock %}

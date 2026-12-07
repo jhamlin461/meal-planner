@@ -809,3 +809,16 @@ def test_batch_and_make_table_run_check(tmp_path, web):
     html = c.get(f"/recipes/{rid}").text
     assert 'role="note"' in html and "The card gives no time." in html and 'class="cfe-op doubt"' in html
     assert "Bake it." in c.app_ai.checked["text"]
+
+
+def test_import_list_updates_quietly_without_reloading(tmp_path):
+    c, store = import_app(tmp_path, FakeAI())
+    store.new("b.pdf", pdf=b"%PDF")  # processing
+    html = c.get("/import").text
+    assert '<div id="waiting" data-poll="5">' in html  # app.js swaps in just this part
+    assert '<noscript><meta http-equiv="refresh" content="5"></noscript>' in html  # a full reload only without JS
+    p = store.new("c.pdf", pdf=b"%PDF")
+    assert f'id="reading" data-poll="5"' in c.get(f"/import/{p.id}").text
+    for x in store.all():
+        store.delete(x.id)
+    assert 'data-poll' not in c.get("/import").text and '<div id="waiting">' in c.get("/import").text
