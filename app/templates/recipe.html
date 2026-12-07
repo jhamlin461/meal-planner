@@ -27,7 +27,7 @@
 <a href="/recipes/{{ r.id }}?servings={{ servings }}&amp;kit=1"{% if packets %} aria-current="page"{% endif %}>Meal kit</a>
 <a href="/recipes/{{ r.id }}?servings={{ servings }}&amp;kit=0"{% if not packets %} aria-current="page"{% endif %}>Our pantry</a>
 </nav>{% endif %}
-{% with pre=cfe.pre, grid=cfe.grid, ncols=cfe.ncols, cross=cross %}{% include "_cfe_table.html" %}{% endwith %}
+{% with pre=cfe.pre, grid=cfe.grid, ncols=cfe.ncols, steps=cfe.steps, cross=cross %}{% include "_cfe_table.html" %}{% endwith %}
 <div class="cross-bar"><p class="muted">Tap a step or an ingredient to cross it off.</p><button class="btn" type="button" id="start-over">Start over</button></div>
 {% include "_doubts.html" %}
 {% endif %}

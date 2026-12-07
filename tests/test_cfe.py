@@ -3,7 +3,7 @@ from pathlib import Path
 
 import jinja2
 
-from app.cfe import CfeTable, Ingredient, Op, layout, ncols, validate
+from app.cfe import CfeTable, Ingredient, Op, layout, ncols, steps, validate
 
 BROWNIE = CfeTable(
     pre=["Butter and flour an 8x8-in pan", "Preheat oven to 350°F (170°C)"],
@@ -122,3 +122,22 @@ def test_contiguous_reorders_rows_so_each_step_covers_neighbours():
     assert contiguous(fixed) == (fixed, {})  # already fine: left alone
     broken = t.model_copy(update={"ops": t.ops[:2]})  # two last steps: more than order is wrong
     assert contiguous(broken) == (broken, {})
+
+
+def test_steps_finish_each_branch_then_name_it_where_it_joins():
+    t = CfeTable(pre=[], ingredients=[Ingredient(qty=2, unit="piece", name="eggs"), Ingredient(qty=1, unit="cup", name="milk"),
+                                      Ingredient(qty=1, unit="piece", name="onion"), Ingredient(qty=None, unit="", name="salt")],
+                 ops=[Op(id="c", label="combine", inputs=["w", "o", "i3"]), Op(id="o", label="chop", inputs=["i2"]),
+                      Op(id="w", label="whisk", inputs=["i0", "i1"], where="in a bowl")])
+    s = steps(t, scale=2)
+    assert [(x.n, x.label) for x in s] == [(1, "whisk"), (2, "chop"), (3, "combine")]
+    assert s[0].where == "in a bowl" and [u.amount for u in s[0].uses] == ["4", "2 cup"]
+    assert [u if isinstance(u, int) else u.ref for u in s[2].uses] == [1, 2, "i3"]
+
+
+def test_phone_steps_cross_off_with_the_table():
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(Path(__file__).parent.parent / "app" / "templates"))
+    html = env.get_template("_cfe_table.html").render(pre=BROWNIE.pre, grid=layout(BROWNIE), ncols=ncols(BROWNIE),
+                                                     steps=steps(BROWNIE), cross="k")
+    assert "has-steps" in html and "What you made in step 3" in html
+    assert html.count('data-cross="o1"') == 2 and html.count('data-cross="i0"') == 2 and html.count("data-cross-key") == 1

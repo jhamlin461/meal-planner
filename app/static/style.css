@@ -172,8 +172,8 @@ td.cfe-ingredient { white-space: nowrap; }
 /* What the accuracy check doubted: a dashed due-soon outline on the cell and a numbered disc matching its note below
    the table (the number and the note carry it without colour). Drawn inside the cell, not as its outline, so Black's
    cell outlines (an id-weighted rule) never hide it. */
-td.doubt { position: relative; }
-td.doubt::after { content: ""; position: absolute; inset: 3px; border: 2px dashed var(--soon); pointer-events: none; }
+.cfe-cook .doubt { position: relative; }
+.cfe-cook .doubt::after { content: ""; position: absolute; inset: 3px; border: 2px dashed var(--soon); pointer-events: none; }
 .doubt-mark, .doubts li::before { min-width: 1.45em; padding: 0 4px; border-radius: 999px; background: var(--soon);
   color: var(--bg); font-size: .75em; font-weight: 700; line-height: 1.45; text-align: center;
   font-variant-numeric: tabular-nums; }
@@ -195,13 +195,34 @@ td.cfe-pre { background: transparent; color: var(--muted); font-style: italic; p
 /* Where a step happens: a quieter second line under its label. */
 .cfe-where { display: block; margin-top: 2px; font-size: .8em; font-weight: 400; font-stretch: 100%; color: var(--muted); }
 /* Crossing off while cooking: the cell dims and its words are struck through; nothing moves. */
-td[data-cross] { cursor: pointer; height: 48px; -webkit-tap-highlight-color: transparent; transition: opacity .15s; }
-td[data-cross]:focus-visible { outline-offset: -3px; }
-td[aria-pressed=true] { opacity: .45; text-decoration: line-through; text-decoration-thickness: 2px; }
-td[aria-pressed=true] :is(.cfe-where, .packet) { text-decoration: line-through; }
+[data-cross] { cursor: pointer; min-height: 48px; -webkit-tap-highlight-color: transparent; transition: opacity .15s; }
+[data-cross]:focus-visible { outline-offset: -3px; }
+[data-cross][aria-pressed=true] { opacity: .45; text-decoration: line-through; text-decoration-thickness: 2px; }
+[data-cross][aria-pressed=true] :is(.cfe-where, .packet) { text-decoration: line-through; }
 .cross-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
   margin: -4px 0 8px; }
 .cross-bar p { margin: 0; font-size: .875rem; flex: 1 1 14em; }
+td[data-cross] { height: 48px; }
+/* On a phone the table is wider than the screen, so the same recipe reads as numbered steps instead: each step's verb
+   on the rail colour, then what goes into it, big enough to read from the counter. A step a branch feeds names it. */
+.cfe-steps { display: none; margin: 12px 0; }
+.cfe-steps .cfe-pre { margin: 0 0 6px; padding: 0 4px; color: var(--muted); font-style: italic; }
+.cfe-steps ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.step { overflow: hidden; border-radius: 14px; background: var(--surface); font-size: 1.1rem; line-height: 1.35; }
+.step-head { display: flex; gap: 12px; align-items: center; margin: 0; padding: 12px 14px; background: var(--rail); }
+.step-label { font-size: 1.1em; font-weight: 650; }
+.step-n { flex: none; display: grid; place-items: center; width: 1.75em; height: 1.75em; border-radius: 999px;
+  background: var(--action); color: var(--on-action); font-size: .85em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.step ul { margin: 0; padding: 0; list-style: none; }
+.step li { padding: 11px 14px 11px calc(14px + 1.75em * .85 + 12px); }
+.step li + li { border-top: 1px solid var(--line); }
+.step-from { color: var(--muted); font-style: italic; }
+.step:has(> .step-head[aria-pressed=true]) > ul { opacity: .45; }
+@media (max-width: 599px) {
+  .has-steps > .cfe-wrap { display: none; }
+  .has-steps > .cfe-steps { display: block; }
+}
+:is([data-theme="black"], [data-theme="auto"]) .step { outline: var(--edge) solid var(--line); outline-offset: -1px; }
 @media (orientation: landscape) and (min-width: 1000px) {
   body { font-size: 18px; }
   table.cfe { font-size: 22px; }

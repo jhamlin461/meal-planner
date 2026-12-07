@@ -163,6 +163,40 @@ def ncols(t: CfeTable) -> int:
     return 1 + max(_cols(t).values(), default=0)
 
 
+def _ing_cell(g: Ingredient, n: int, scale: float, packets: bool) -> Cell:
+    return Cell(text=ingredient_text(g, scale), rowspan=1, colspan=1, kind="ingredient", ref=f"i{n}",
+                amount=amount_text(g, scale), name=g.name, note=note_text(g.note),
+                packets=packets_of(g, scale) if packets else "")
+
+
+class Step(BaseModel):
+    n: int
+    ref: str
+    label: str
+    where: str
+    uses: list[Cell | int]  # in row order: an ingredient's cell, or the number of an earlier step whose result goes in
+
+
+def steps(t: CfeTable, scale: float = 1.0, packets: bool = True) -> list[Step]:
+    """The table as numbered steps for a narrow screen, in the order a cook works through it: each step after the
+    steps it takes from, one branch finished before the next (the steps walked from the last one back through each
+    step's inputs). Call on a valid table."""
+    ops, order = {o.id: o for o in t.ops}, []
+
+    def walk(ref: str) -> None:
+        if not _is_ing(ref):
+            for r in ops[ref].inputs:
+                walk(r)
+            order.append(ops[ref])
+
+    used = {r for o in t.ops for r in o.inputs}
+    walk(next(o.id for o in t.ops if o.id not in used))
+    num = {o.id: n for n, o in enumerate(order, 1)}
+    return [Step(n=num[o.id], ref=o.id, label=o.label, where=o.where,
+                 uses=[_ing_cell(t.ingredients[int(r[1:])], int(r[1:]), scale, packets) if _is_ing(r) else num[r]
+                       for r in sorted(o.inputs, key=lambda r: min(_rows(t, r)))]) for o in order]
+
+
 def layout(t: CfeTable, scale: float = 1.0, packets: bool = True) -> list[list[Cell]]:
     """One list per ingredient row holding only the cells that start in that row, left to right. `packets`: whether
     ingredient cells carry their packet count (the recipe page shows it only when cooking from a meal kit).
@@ -174,10 +208,7 @@ def layout(t: CfeTable, scale: float = 1.0, packets: bool = True) -> list[list[C
         raise ValueError("; ".join(errs))
     cols = _cols(t)
     col = lambda r: 0 if _is_ing(r) else cols[r]  # noqa: E731
-    starts: list[list[tuple[int, Cell]]] = [[(0, Cell(
-        text=ingredient_text(g, scale), rowspan=1, colspan=1, kind="ingredient", ref=f"i{n}",
-        amount=amount_text(g, scale), name=g.name, note=note_text(g.note),
-        packets=packets_of(g, scale) if packets else ""))] for n, g in enumerate(t.ingredients)]
+    starts: list[list[tuple[int, Cell]]] = [[(0, _ing_cell(g, n, scale, packets))] for n, g in enumerate(t.ingredients)]
     for o in t.ops:
         rows = sorted(_rows(t, o.id))
         starts[rows[0]].append((col(o.id), Cell(text=o.label, rowspan=len(rows), colspan=1, kind="op", ref=o.id,

@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai import AI, AIError, AIPaused, budget_mode, month
 from app.barcode import NeedsDetails, Resolved, _generics, create_manual, relink, resolve, resolve_from_photo
-from app.cfe import CfeTable, Ingredient, Op, ingredient_text, layout, line_text, ncols, packets_of, validate
+from app.cfe import CfeTable, Ingredient, Op, ingredient_text, layout, line_text, ncols, packets_of, steps, validate
 from app.config import Settings, load_settings
 from app.grocy import Grocy, GrocyError
 from app.ha import HA, HAError
@@ -262,7 +262,8 @@ def _cfe(table: CfeTable | None, scale: float = 1.0, packets: bool = True) -> di
     if table is None or validate(table):
         return None
     try:
-        return {"pre": table.pre, "grid": layout(table, scale, packets), "ncols": ncols(table)}
+        return {"pre": table.pre, "grid": layout(table, scale, packets), "ncols": ncols(table),
+                "steps": steps(table, scale, packets)}
     except ValueError:
         return None
 
