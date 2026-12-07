@@ -850,7 +850,6 @@ def create_generic(grocy, ai, http, settings, name: str, details: dict | None = 
     the reviewer does: `details` has generic, stock_unit, package_amount, location and category (create_manual's
     fields), and the generic it names is the one returned."""
     name = name.strip()
-    generics = _generics(grocy)
     if details:
         generic = details["generic"].strip() or name
         hit = _generic_named(grocy, generic)
@@ -860,7 +859,7 @@ def create_generic(grocy, ai, http, settings, name: str, details: dict | None = 
             hit = _generic_named(grocy, r.generic_name)
             fill_missing_nutrition(grocy, int(hit["id"]), settings.fdc_api_key, http)
         return int(hit["id"])
-    hit = next((p for p in generics if p["name"].lower() == name.lower()), None)
+    hit = _generic_named(grocy, name)
     if hit:
         return int(hit["id"])
     g = ai.guess_product({"name": name}, generic_choices(grocy), list(places(grocy)))

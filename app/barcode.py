@@ -70,7 +70,14 @@ MEASURE = ("measure", "measure_factor", "measure_source", "measure_count", "meas
 
 
 def _generic_named(grocy, name: str) -> dict | None:
-    return next((p for p in _generics(grocy) if p["name"].lower() == name.lower()), None)
+    """The generic called `name`. A brand called that stands for its generic: Grocy's product names are unique across
+    brands and generics, so a new generic with a brand's name would be refused."""
+    products = grocy.objects("products")
+    named = [p for p in products if p["name"].strip().lower() == name.strip().lower()]
+    hit = next((p for p in named if not p.get("parent_product_id")), None) or next(iter(named), None)
+    if hit and hit.get("parent_product_id"):
+        hit = next((p for p in products if str(p["id"]) == str(hit["parent_product_id"])), None)
+    return hit
 
 
 def _align_to_parent(grocy, parent: dict, fields: dict, uf: dict) -> dict:

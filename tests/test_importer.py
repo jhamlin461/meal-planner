@@ -710,3 +710,20 @@ def test_imports_queue_in_order_one_at_a_time(monkeypatch):
     second = [importer.enqueue(None, None, None, f"b{i}", None, b"") for i in range(2)]  # a later upload waits its turn
     wait(first + second)
     assert seen == ["a0", "a1", "a2", "b0", "b1"] and overlap == []
+
+
+def test_create_generic_with_a_brands_name_uses_its_generic(tmp_path):
+    """Grocy's product names are unique across brands and generics: an ingredient named like a brand (a scanned
+    "Sour cream") must not be created again, which Grocy refuses."""
+    g = FakeGrocy()
+    bootstrap(g)
+    i = ids(g)
+    generic = g.create("products", {"name": "sour cream", "qu_id_stock": i.unit["g"]})
+    g.create("products", {"name": "Daisy Sour Cream", "qu_id_stock": i.unit["g"], "parent_product_id": generic})
+    ai = FakeAI(guess=ProductGuess(generic_name="x", is_new_generic=True, stock_unit="g", package_amount=None,
+                                   location="Pantry", best_before_days=1, g_per_unit=1))
+    s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
+    assert create_generic(g, ai, httpx.Client(), s, "daisy sour cream ") == generic
+    details = {"generic": "Daisy Sour Cream", "stock_unit": "g", "package_amount": None, "location": "Pantry",
+               "category": "food"}
+    assert create_generic(g, ai, httpx.Client(), s, "Daisy sour cream", details) == generic  # free mode's form too

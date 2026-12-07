@@ -76,6 +76,9 @@ class FakeGrocy:
 
     def create(self, entity, data):
         _columns(entity, data)
+        if entity == "products" and any(p.get("name") == data.get("name") for p in self._table(entity).values()):
+            from app.grocy import GrocyError  # real Grocy: products.name is UNIQUE, brands and generics alike
+            raise GrocyError("UNIQUE constraint failed: products.name", 400, "UNIQUE constraint failed: products.name")
         id = self._next_id
         self._next_id += 1
         self._table(entity)[id] = {**data, "id": id}
