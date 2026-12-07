@@ -1263,9 +1263,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                 for f in files if (data := f.file.read())]
         jobs = []
         if not (len(pdfs) >= BATCH_MIN and ai.mode() == "economy" and submit_batch(store, ai, [p for p, _ in pdfs])):
-            jobs += [enqueue(store, ai, http, p.id, None, data) for p, data in pdfs]
+            jobs += [enqueue(store, ai, http, p.id, None, data, grocy) for p, data in pdfs]
         for url in filter(None, (u.strip() for u in urls.splitlines())):
-            jobs.append(enqueue(store, ai, http, store.new(url, servings=n).id, url, None))
+            jobs.append(enqueue(store, ai, http, store.new(url, servings=n).id, url, None, grocy))
         bg.add_task(wait, jobs)  # the queue reads them; this only keeps the request's tasks open until it has
         return back("/import")
 

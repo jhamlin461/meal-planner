@@ -697,7 +697,7 @@ def test_imports_queue_in_order_one_at_a_time(monkeypatch):
     from app import importer
     seen, busy, overlap = [], threading.Lock(), []
 
-    def slow(store, ai, http, pid, url, pdf):
+    def slow(store, ai, http, pid, url, pdf, grocy=None):
         if not busy.acquire(blocking=False):
             overlap.append(pid)
             return
@@ -789,3 +789,18 @@ def test_servings_ask_is_sent_with_the_recipe():
     content = _recipe_content(pdf=b"%PDF", servings=4)
     assert content[-1]["text"].startswith("Make it for 4 servings and set servings to 4.")
     assert "column" not in _recipe_content(pdf=b"%PDF")[-1]["text"]  # no choice: as the recipe says
+
+
+def test_process_matches_products_ahead_so_the_review_opens_fast(tmp_path):
+    g = grocy()
+    garlic = product(g, "Garlic", "piece")
+    store = PendingStore(tmp_path)
+    p = store.new("card.pdf", pdf=b"%PDF")
+    ai = RecordingAI(draft=make_draft([(2, "cloves", "garlic, minced")]),
+                     picks=Picks(items=[IngredientPick(index=0, product_id=garlic)]))
+    process(store, ai, httpx.Client(), p.id, None, b"%PDF", g)
+    got = store.get(p.id)
+    assert got.status == "ready" and got.ai_picks == {"garlic, minced": garlic}  # Claude asked now, not on the review
+    ai.asked = None
+    propose_matches(g, ai, got.draft, got.ai_picks)
+    assert ai.asked is None  # the review page reuses the pick: no second Claude call

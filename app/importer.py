@@ -486,8 +486,10 @@ def make_table(ai, http, text: str, url: str | None = None, pdf: bytes | None = 
     return table, fell_back, doubts
 
 
-def process(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf: bytes | None) -> None:
-    """Background job: fill a pending import's draft, or mark it failed. Never raises."""
+def process(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf: bytes | None,
+            grocy=None) -> None:
+    """Background job: fill a pending import's draft, or mark it failed. Never raises. With `grocy`, the products
+    are matched too, so the review opens with them picked instead of asking Claude then."""
     try:
         p = store.get(pending_id)
         if p is None:
@@ -501,6 +503,13 @@ def process(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf
         store.save(p)
     except Exception:
         log.exception("could not record result of import %s", pending_id)
+        return
+    if grocy is not None and p.status == "ready":
+        try:  # kept in ai_picks; any failure just leaves the matching to the review page
+            propose_matches(grocy, ai, p.draft, p.ai_picks)
+            store.save(p)
+        except Exception:
+            log.warning("import %s: products not matched ahead", pending_id, exc_info=True)
 
 
 def _ready(store: PendingStore, p: Pending, draft: RecipeDraft, photo: bytes | None, tableless: bool = False,
@@ -516,9 +525,10 @@ def _ready(store: PendingStore, p: Pending, draft: RecipeDraft, photo: bytes | N
 _QUEUE = ThreadPoolExecutor(1, thread_name_prefix="imports")  # one at a time, first in first out, across uploads
 
 
-def enqueue(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf: bytes | None) -> Future:
+def enqueue(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf: bytes | None,
+            grocy=None) -> Future:
     """Queue process(): imports are read in the order they arrived, even when a second upload comes in mid-way."""
-    return _QUEUE.submit(process, store, ai, http, pending_id, url, pdf)
+    return _QUEUE.submit(process, store, ai, http, pending_id, url, pdf, grocy)
 
 
 BATCH_MIN = 3  # economy: this many PDFs imported at once go through one Message Batch
@@ -559,7 +569,7 @@ def tick(store: PendingStore, ai, http, grocy=None, tried: dict[str, float] | No
             pdf = store.pdf_path(p.id)
             p.status = "processing"
             store.save(p)
-            process(store, ai, http, p.id, None if pdf else p.source, pdf.read_bytes() if pdf else None)
+            process(store, ai, http, p.id, None if pdf else p.source, pdf.read_bytes() if pdf else None, grocy)
     for bid, pids in batches.items():
         try:  # one batch at a time: a bad one never stalls the rest
             _collect(store, ai, bid, pids)

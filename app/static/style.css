@@ -580,3 +580,11 @@ input[type=file]::file-selector-button { min-height: 36px; margin-right: 12px; p
 .kit .rows { margin: 0 0 8px; }
 .kit .stock-when { margin: 2px 0 0; }
 .kit-end { margin: 0 0 12px; }
+
+/* Working on it: the tapped button or link (app.js marks it) dims and spins until the next page arrives. */
+[aria-busy="true"] { cursor: progress; opacity: .75; }
+.btn[aria-busy="true"]::after { content: ""; width: 1em; height: 1em; margin-left: .5em; flex: none; display: inline-block;
+  vertical-align: -.15em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: spin .8s linear infinite; }
+@keyframes spin { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"]::after { animation: none; border-right-color: currentColor; opacity: .5; } }

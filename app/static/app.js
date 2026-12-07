@@ -28,6 +28,29 @@ function poll(id) {
 }
 document.querySelectorAll("[data-poll][id]").forEach((el) => poll(el.id));
 
+// A tapped button or link shows it's working straight away, and a second tap is ignored: a save, an upload or Claude
+// reading can take seconds, and a repeat would send it again. Forms the page handles itself (the scanner) and those a
+// confirm turned down are left alone. Back/forward restores a page as it was left, so the marks are cleared then.
+document.addEventListener("submit", (e) => {
+  const form = e.target;
+  if (e.defaultPrevented || form.method === "get") return;
+  if (form.dataset.busy) return e.preventDefault();
+  form.dataset.busy = "1";
+  (e.submitter || form.querySelector("button"))?.setAttribute("aria-busy", "true");
+});
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("a.btn[href]");
+  const href = a?.getAttribute("href") || "";
+  if (!a || e.defaultPrevented || a.target || e.ctrlKey || e.metaKey || e.shiftKey || href.startsWith("#")
+      || href.startsWith("javascript:")) return;
+  if (a.getAttribute("aria-busy")) return e.preventDefault();
+  a.setAttribute("aria-busy", "true");
+});
+window.addEventListener("pageshow", () => {
+  document.querySelectorAll("[aria-busy]").forEach((el) => el.removeAttribute("aria-busy"));
+  document.querySelectorAll("form[data-busy]").forEach((f) => delete f.dataset.busy);
+});
+
 const toastEl = document.getElementById("toast");
 let toastTimer;
 function toast(text) {
