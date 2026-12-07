@@ -105,3 +105,20 @@ def test_table_cell_shows_packet_pill():
     assert re.search(r'1/4 tsp</span>\s*salt<span class="cfe-note"> \(for the chicken\)</span>', html)
     assert re.search(r'5 clove</span>\s*garlic<span class="cfe-note">, minced</span>', html)
     assert html.count('class="packet"') == 1
+
+
+def test_contiguous_reorders_rows_so_each_step_covers_neighbours():
+    from app.cfe import contiguous
+    ing = [Ingredient(qty=1, unit="", name=n) for n in ("pork", "salt", "rice", "water", "pepper")]
+    # o1 takes pork, salt and pepper (rows 0, 1, 4): not next to each other; o2 cooks rice in water; o3 plates both
+    t = CfeTable(pre=[], ingredients=ing, ops=[Op(id="o1", label="Season", inputs=["i0", "i1", "i4"]),
+                                                Op(id="o2", label="Simmer", inputs=["i2", "i3"]),
+                                                Op(id="o3", label="Plate", inputs=["o1", "o2"])])
+    assert any("non-contiguous" in e for e in validate(t))
+    fixed, refs = contiguous(t)
+    assert validate(fixed) == [] and [g.name for g in fixed.ingredients] == ["pork", "salt", "pepper", "rice", "water"]
+    assert refs == {"i0": "i0", "i1": "i1", "i4": "i2", "i2": "i3", "i3": "i4"}
+    assert [o.inputs for o in fixed.ops] == [["i0", "i1", "i2"], ["i3", "i4"], ["o1", "o2"]]  # steps unchanged
+    assert contiguous(fixed) == (fixed, {})  # already fine: left alone
+    broken = t.model_copy(update={"ops": t.ops[:2]})  # two last steps: more than order is wrong
+    assert contiguous(broken) == (broken, {})

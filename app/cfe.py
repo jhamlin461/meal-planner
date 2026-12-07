@@ -118,6 +118,30 @@ def validate(t: CfeTable) -> list[str]:
     return errs
 
 
+def contiguous(t: CfeTable) -> tuple[CfeTable, dict[str, str]]:
+    """The table with its ingredient rows in the order its steps take them (the steps walked from the last one back
+    through each step's inputs), so every step covers rows next to each other, and the old -> new ingredient refs.
+    Unchanged (and an empty map) unless reordering is all that's wrong: steps and amounts never change, only the
+    order of the rows."""
+    if not any("non-contiguous" in e for e in validate(t)) or any("non-contiguous" not in e for e in validate(t)):
+        return t, {}
+    ops, order = {o.id: o for o in t.ops}, []
+
+    def walk(ref: str) -> None:
+        if _is_ing(ref):
+            order.append(int(ref[1:]))
+        else:
+            for r in ops[ref].inputs:
+                walk(r)
+
+    used = {r for o in t.ops for r in o.inputs}
+    walk(next(o.id for o in t.ops if o.id not in used))
+    refs = {f"i{old}": f"i{new}" for new, old in enumerate(order)}
+    out = CfeTable(pre=t.pre, ingredients=[t.ingredients[k] for k in order],
+                   ops=[o.model_copy(update={"inputs": [refs.get(r, r) for r in o.inputs]}) for o in t.ops])
+    return (out, refs) if not validate(out) else (t, {})
+
+
 def _cols(t: CfeTable) -> dict[str, int]:
     ops = {o.id: o for o in t.ops}
     memo: dict[str, int] = {}

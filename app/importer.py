@@ -29,7 +29,7 @@ from pypdf import PdfReader
 
 from app.ai import AIError, AIPaused, Doubt, RecipeDraft, TableCheck
 from app.barcode import _generic_named, _generics, _product_fields, create_manual, generic_choices
-from app.cfe import CfeTable, Ingredient, line_text, validate
+from app.cfe import CfeTable, Ingredient, contiguous, line_text, validate
 from app.grocy import GrocyError
 from app.nutrition import fill_missing_nutrition
 from app.qty import is_packaging, normalize_unit, parse_qty, to_stock_amount
@@ -290,6 +290,18 @@ class Pending(BaseModel):
 _ID = re.compile(r"[0-9a-f]{32}")
 
 
+def tidy(store: "PendingStore", p: Pending) -> Pending:
+    """A waiting import whose table only needs its rows reordered (read before imports did that) gets them reordered,
+    its doubts following their rows, and is kept that way."""
+    if p.draft is not None:
+        table, refs = contiguous(p.draft.table)
+        if refs:
+            p.draft = p.draft.model_copy(update={"table": table})
+            p.doubts = [{**d, "ref": refs.get(d.get("ref", ""), d.get("ref", ""))} for d in p.doubts]
+            store.save(p)
+    return p
+
+
 class PendingStore:
     """One `<id>.json` per unreviewed import, plus `<id>.pdf` when the source was a PDF and `<id>.jpg` when a dish
     photo was found."""
@@ -410,7 +422,7 @@ def renumber(table: CfeTable, doubts: list[Doubt]) -> tuple[CfeTable, list[Doubt
 
 def check(ai, table: CfeTable, servings: int | None, **source) -> tuple[CfeTable, list[Doubt]]:
     """The accuracy check of a table Claude just made, against the same source (text=, pdf=), with its steps
-    renumbered. Claude failing or paused leaves the table unchecked, with no doubts."""
+    renumbered and its rows in the order the steps take them. Claude failing or paused leaves the table unchecked, with no doubts."""
     try:
         got = apply_check(table, ai.check_table(table, servings, **source))
     except AIPaused:
@@ -419,7 +431,9 @@ def check(ai, table: CfeTable, servings: int | None, **source) -> tuple[CfeTable
     except AIError:
         log.warning("could not check the table; keeping it unchecked", exc_info=True)
         got = table, []
-    return renumber(*got)
+    table, doubts = renumber(*got)
+    table, refs = contiguous(table)  # rows in the order the steps take them, so it saves
+    return table, [d.model_copy(update={"ref": refs.get(d.ref, d.ref)}) for d in doubts]
 
 
 def _structure(ai, http, url: str | None,

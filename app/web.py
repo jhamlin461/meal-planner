@@ -38,7 +38,7 @@ from app import reminders as rm
 from app.reminders import start_loop
 from app.importer import (BATCH_MIN, FILL_RETRY, IngredientMatch, PendingStore, _ingredient, add_conversion,
                           create_generic,
-                          estimate_amount, estimate_key, make_table, needs_estimate, page_text, enqueue,
+                          estimate_amount, estimate_key, make_table, needs_estimate, page_text, enqueue, tidy,
                           propose_matches, put_photo, save_recipe, start_worker, stock_amount_for, submit_batch,
                           to_jpeg)
 from app.mealplan import cook, plan_meal, unplan_meal, week_view
@@ -1308,6 +1308,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         """One row per ingredient name across the recipes, with the product picked for it (Claude's, kept)."""
         rows: dict[str, dict] = {}
         for p in ready:
+            tidy(store, p)
             known = dict(p.ai_picks)
             matches = propose_matches(grocy, ai, p.draft, p.ai_picks)
             if p.ai_picks != known:
@@ -1379,8 +1380,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                     saved.append(save_pending(p, p.draft.table,
                                               [{"product_id": product[_ing_key(i.name)]} for i in p.draft.table.ingredients],
                                               p.doubts))
-                except ValueError as e:
-                    errors.append(f"{p.draft.title}: {e}")
+                except ValueError as e:  # its table needs fixing by hand: in plain words, and where to do it
+                    errors.append(f"{p.draft.title} wasn't saved: {' '.join(_named([str(e)], p.draft.table))} "
+                                  "Open Review alone to fix its table.")
                 except GrocyError as e:  # the rest still save; this one stays waiting
                     log.warning("review all: %s not saved", p.draft.title, exc_info=True)
                     errors.append(f"{p.draft.title} wasn't saved. Grocy said: {e.reason or e}")
@@ -1406,6 +1408,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         p = pending_or_404(pid)
         if p.status != "ready":
             return page(request, "review.html", p=p, resume=_resume_day())
+        tidy(store, p)
         known = dict(p.ai_picks)
         matches = propose_matches(grocy, ai, p.draft, p.ai_picks)
         if p.ai_picks != known:

@@ -385,3 +385,36 @@ def test_review_all_refused_new_product_shows_on_its_row(env):
     r = c.post("/import/all", data={"stock": "1"})
     assert r.status_code == 200 and "Grocy wouldn&#39;t make a product called &#34;odd thing&#34;: no. Pick one instead." in r.text
     assert store.get(pid) is not None
+
+
+def test_review_all_reorders_a_waiting_tables_rows_so_it_saves(env):
+    from app.ai import RecipeDraft
+    from tests.test_web import ready_import
+    g, house, ai, store, c = env
+    for n in ("pork", "salt", "rice", "pepper"):
+        product(g, n)
+    t = CfeTable(pre=[], ingredients=[Ingredient(qty=1, unit="g", name=n) for n in ("pork", "salt", "rice", "pepper")],
+                 ops=[Op(id="o1", label="Season", inputs=["i0", "i1", "i3"]), Op(id="o2", label="Plate", inputs=["o1", "i2"])])
+    pid = ready_import(store, RecipeDraft(title="Pork rice", servings=2, steps=["x"], table=t))
+    p = store.get(pid)
+    p.doubts = [{"ref": "i3", "reason": "check the pepper"}]
+    store.save(p)
+    c.get("/import/all")  # opening it reorders the rows
+    p = store.get(pid)
+    assert [x.name for x in p.draft.table.ingredients] == ["pork", "salt", "pepper", "rice"]
+    assert p.doubts == [{"ref": "i2", "reason": "check the pepper"}]  # the doubt follows its row
+    r = c.post("/import/all", data={"stock": "0"}, follow_redirects=False)
+    assert r.status_code == 303 and any(x["name"] == "Pork rice" for x in g.objects("recipes"))
+
+
+def test_review_all_explains_a_table_it_cannot_fix(env):
+    from app.ai import RecipeDraft
+    from tests.test_web import ready_import
+    g, house, ai, store, c = env
+    product(g, "pork")
+    t = CfeTable(pre=[], ingredients=[Ingredient(qty=1, unit="g", name="pork")],
+                 ops=[Op(id="o1", label="Sear", inputs=["i0"]), Op(id="o2", label="Rest", inputs=[])])  # o2 takes nothing
+    ready_import(store, RecipeDraft(title="Odd chops", servings=2, steps=["x"], table=t))
+    r = c.post("/import/all", data={"stock": "0"})
+    assert "Odd chops wasn&#39;t saved:" in r.text and "Open Review alone to fix its table." in r.text
+    assert "o2 has no inputs" not in r.text  # plain words, not the check's ids
