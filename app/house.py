@@ -143,6 +143,10 @@ class HouseStore:
         """Forget a booking (its stock was undone)."""
         self._q("DELETE FROM meal_kits WHERE transaction_id=?", transaction_id)
 
+    def clear_kits(self) -> None:
+        """Forget every meal kit (app.reset: their recipes are gone)."""
+        self._q("DELETE FROM meal_kits")
+
     # ---- the AI meter (app/ai.py prices each call) -----------------------------------------------------------------
     _USAGE = ("INSERT INTO ai_usage (at, month, kind, model, input_tokens, output_tokens, cache_read, cache_write_5m, "
               "cache_write_1h, batch, cost) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
