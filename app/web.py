@@ -285,6 +285,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
     env.filters["in_measure"] = msr.value  # the same for a number field: "2.5"
     env.globals["label"] = msr.label
     env.globals["measure_choices"] = msr.choices
+    # a new app.js or style.css gets a new address, so a phone never keeps the old one after an update
+    env.globals["asset_v"] = hashlib.sha1(b"".join((HERE / "static" / f).read_bytes()
+                                                   for f in ("app.js", "style.css"))).hexdigest()[:10]
     templates = Jinja2Templates(env=env)
     plan_lock = threading.Lock()  # plan add/remove, Bought, Cooked it, list rebuild: never interleaved or repeated
     last_picks: dict[date, list[dict]] = {}  # latest suggestions per week, until accepted or dismissed

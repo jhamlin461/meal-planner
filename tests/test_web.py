@@ -40,6 +40,8 @@ def env(tmp_path):
 
 def product(g, name, unit="g", **kw):
     i = ids(g)
+    if same := next((p for p in g.objects("products") if p["name"] == name), None):
+        return int(same["id"])  # Grocy's product names are unique: a second call means the same product
     return g.create("products", {"name": name, "qu_id_stock": i.unit[unit], "location_id": i.location["Pantry"],
                                  "default_best_before_days": 5, **kw})
 
@@ -2307,3 +2309,8 @@ def test_walmart_for_another_stores_brand(env):
     g.add_stock(kroger, 1000, None, None)
     inv = c.get("/inventory").text
     assert f'href="/products/{kroger}/walmart/search"' in inv and f'action="/products/{kroger}/walmart"' in inv
+
+
+def test_scripts_and_styles_carry_a_version(env):
+    html = env[3].get("/import").text
+    assert re.search(r'/static/app\.js\?v=[0-9a-f]{10}"', html) and re.search(r'/static/style\.css\?v=[0-9a-f]{10}"', html)
