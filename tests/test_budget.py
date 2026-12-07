@@ -211,7 +211,7 @@ def test_economy_matching_sends_only_the_30_likeliest_products(tmp_path):
 
 
 class Recording(FakeAI):
-    def structure_recipe(self, text=None, pdf=None, image=None):
+    def structure_recipe(self, text=None, pdf=None, image=None, servings=None):
         self.text = text
         return super().structure_recipe(text, pdf, image)
 
@@ -280,7 +280,7 @@ class BatchAI(FakeAI):
         super().__init__(**kw)
         self.submitted, self.results = [], None
 
-    def submit_recipe_batch(self, pdfs):
+    def submit_recipe_batch(self, pdfs, servings=None):
         self.submitted.append(dict(pdfs))
         return "msgbatch_1"
 
@@ -338,7 +338,7 @@ def test_a_failed_batch_submission_reads_them_one_at_a_time(tmp_path):
     from app.ai import AIError
 
     class Down(BatchAI):
-        def submit_recipe_batch(self, pdfs):
+        def submit_recipe_batch(self, pdfs, servings=None):
             raise AIError("Claude unavailable")
     c, store = import_app(tmp_path, Down(draft=DRAFT, mode="economy"))
     c.post("/import", files=pdfs(3))

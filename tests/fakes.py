@@ -358,8 +358,8 @@ class FakeAI:
             raise self.error
         return value
 
-    def structure_recipe(self, text=None, pdf=None, image=None):
-        self.seen_text, self.seen_pdf = text, pdf
+    def structure_recipe(self, text=None, pdf=None, image=None, servings=None):
+        self.seen_text, self.seen_pdf, self.seen_servings = text, pdf, servings
         return self._ret(self.draft)
 
     def check_table(self, table, servings, text=None, pdf=None, image=None):

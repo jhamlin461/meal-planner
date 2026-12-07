@@ -2315,3 +2315,14 @@ def test_walmart_for_another_stores_brand(env):
 def test_scripts_and_styles_carry_a_version(env):
     html = env[3].get("/import").text
     assert re.search(r'/static/app\.js\?v=[0-9a-f]{10}"', html) and re.search(r'/static/style\.css\?v=[0-9a-f]{10}"', html)
+
+
+def test_import_form_servings_are_kept_and_remembered(env):
+    g, ai, store, c, _ = env
+    assert 'name="servings"' in c.get("/import").text
+    c.post("/import", data={"urls": "https://example.com/soup", "servings": "4"})
+    (p,) = store.all()
+    assert p.servings == 4 and ai.seen_servings == 4  # read for 4
+    assert 'name="servings" type="number" min="1" max="99" step="1" inputmode="numeric" value="4"' in c.get("/import").text
+    c.post("/import", data={"urls": "https://example.com/soup", "servings": "abc"})
+    assert sorted(x.servings or 0 for x in store.all()) == [0, 4]  # nonsense: as the recipe says

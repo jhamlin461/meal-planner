@@ -10,6 +10,8 @@
   <label class="drop"><input type="file" name="files" accept="application/pdf" multiple>
     <span class="drop-text">{{ icon("file-upload-outline") }}<b>Drop recipe PDFs here</b><span class="drop-files muted">or choose files, as many as you like</span></span></label>
   <label class="field"><span>Web pages, one link per line</span><textarea name="urls" rows="4"></textarea></label>
+  <label class="field"><span>Servings</span><input name="servings" type="number" min="1" max="99" step="1" inputmode="numeric" value="{{ servings }}" placeholder="As the recipe says"></label>
+  <p class="hint">A meal-kit card's amounts for this many (EveryPlate lists 2 and 4); other recipes are scaled to it. Cooking starts at this number.</p>
   <div class="card-actions"><button class="btn btn-primary">Import</button></div>
 </form>
 <div id="waiting"{% if refresh %} data-poll="{{ refresh }}"{% endif %}>

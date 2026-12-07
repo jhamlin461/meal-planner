@@ -167,7 +167,7 @@ Table rules:
   the measured amount (g, ml, tbsp, tsp, cup, oz, clove...): the size printed on the card, else the typical meal-kit
   packet size with "est." in the note's parentheses ("(est.)", "minced (est.)").
 - `packets`: meal kits (EveryPlate, HelloFresh) list "what we send" per box size, e.g. "Umami Ginger Sauce (1 | 2)" for
-  2 | 4 servings. Set `packets` to the count in the column matching the recipe's servings (here 1 for 2 servings) and
+  2 | 4 servings. Set `packets` to the count in the column matching the servings made (here 1 for 2, 2 for 4) and
   keep the measured amount in qty and unit. Staples the card says to have at home (salt, pepper, oil, butter) and
   every non-kit recipe get null.
 - Replace kit-only seasoning blends (e.g. "Southwest Spice Blend") with their component spices: one row each, amounts
@@ -246,8 +246,13 @@ def _system(text: str) -> list[dict]:
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
+SERVINGS_ASK = ("Make it for {n} servings and set servings to {n}. Where the recipe gives amounts for several "
+                "serving sizes (a meal kit's 2 | 4 columns), use the ones for {n}, packet counts included; otherwise "
+                "scale every amount to {n} servings.")
+
+
 def _recipe_content(text: str | None = None, pdf: bytes | None = None, image: bytes | None = None,
-                    ask: str = "Structure the attached recipe.") -> list[dict]:
+                    ask: str = "Structure the attached recipe.", servings: int | None = None) -> list[dict]:
     content: list[dict] = []
     if pdf:
         content.append({"type": "document", "source": {
@@ -255,6 +260,8 @@ def _recipe_content(text: str | None = None, pdf: bytes | None = None, image: by
     if image:
         content.append(_image_block(image))
     content.append({"type": "text", "text": text or ask})
+    if servings:
+        content.append({"type": "text", "text": SERVINGS_ASK.format(n=servings)})
     return content
 
 
@@ -324,8 +331,10 @@ class AI:
         return resp.parsed_output
 
     def structure_recipe(self, text: str | None = None, pdf: bytes | None = None,
-                         image: bytes | None = None) -> RecipeDraft:
-        return self._parse("recipe", RecipeDraft, "high", CFE_PROMPT, _recipe_content(text, pdf, image))
+                         image: bytes | None = None, servings: int | None = None) -> RecipeDraft:
+        """`servings`: make it for that many (the card's column for it, else scaled); None: as the recipe says."""
+        return self._parse("recipe", RecipeDraft, "high", CFE_PROMPT,
+                           _recipe_content(text, pdf, image, servings=servings))
 
     def check_table(self, table: CfeTable, servings: int | None, text: str | None = None, pdf: bytes | None = None,
                     image: bytes | None = None) -> TableCheck:
@@ -334,7 +343,7 @@ class AI:
         content.append({"type": "text", "text": json.dumps({"servings": servings, "table": table.model_dump()})})
         return self._parse("check", TableCheck, "high", CHECK_PROMPT, content)
 
-    def submit_recipe_batch(self, pdfs: dict[str, bytes]) -> str:
+    def submit_recipe_batch(self, pdfs: dict[str, bytes], servings: int | None = None) -> str:
         """Economy: read several PDFs through the Message Batches API at half price (results usually in minutes,
         at most a day). Keys become custom_ids (pending ids). Returns the batch id."""
         if self.mode() == "free":
@@ -343,7 +352,7 @@ class AI:
         fmt = {"type": "json_schema", "schema": transform_schema(RecipeDraft)}
         reqs = [{"custom_id": cid, "params": {
             "model": model, "max_tokens": 16000, "output_config": {"effort": effort, "format": fmt},
-            "system": _system(CFE_PROMPT), "messages": [{"role": "user", "content": _recipe_content(pdf=pdf)}]}}
+            "system": _system(CFE_PROMPT), "messages": [{"role": "user", "content": _recipe_content(pdf=pdf, servings=servings)}]}}
             for cid, pdf in pdfs.items()]
         try:
             bid = self.client.messages.batches.create(requests=reqs).id

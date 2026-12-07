@@ -285,6 +285,7 @@ class Pending(BaseModel):
     ai_picks: dict[str, int | None] = {}  # Claude's product per ingredient name, so a reload doesn't ask again
     estimates: dict[str, float] = {}  # "{product_id}:{unit}" -> Claude's stock units per 1 unit, asked once
     doubts: list[dict] = []  # the accuracy check's Doubts (ref, reason), shown on the review until Save
+    servings: int | None = None  # chosen on the import form: read for that many; None: as the recipe says
 
 
 _ID = re.compile(r"[0-9a-f]{32}")
@@ -313,8 +314,8 @@ class PendingStore:
     def _file(self, id: str, ext: str) -> Path | None:
         return self.dir / f"{id}{ext}" if _ID.fullmatch(id) else None  # ids come from URLs: no path tricks
 
-    def new(self, source: str, pdf: bytes | None = None) -> Pending:
-        p = Pending(id=uuid.uuid4().hex, status="processing", source=source)
+    def new(self, source: str, pdf: bytes | None = None, servings: int | None = None) -> Pending:
+        p = Pending(id=uuid.uuid4().hex, status="processing", source=source, servings=servings)
         if pdf:
             self._file(p.id, ".pdf").write_bytes(pdf)
         self.save(p, new=True)
@@ -436,12 +437,12 @@ def check(ai, table: CfeTable, servings: int | None, **source) -> tuple[CfeTable
     return table, [d.model_copy(update={"ref": refs.get(d.ref, d.ref)}) for d in doubts]
 
 
-def _structure(ai, http, url: str | None,
-               pdf: bytes | None) -> tuple[RecipeDraft, bytes | None, bool, list[Doubt]]:
-    """The checked draft, the dish photo (None when there is none), whether it was read without Claude (no table)
-    and the check's doubts."""
+def _structure(ai, http, url: str | None, pdf: bytes | None,
+               servings: int | None = None) -> tuple[RecipeDraft, bytes | None, bool, list[Doubt]]:
+    """The checked draft (for `servings` when given), the dish photo (None when there is none), whether it was read
+    without Claude (no table) and the check's doubts."""
     if pdf:
-        draft = ai.structure_recipe(pdf=pdf)
+        draft = ai.structure_recipe(pdf=pdf, servings=servings)
         draft.table, doubts = check(ai, draft.table, draft.servings, pdf=pdf)
         return draft, pdf_photo(pdf), False, doubts
     if not url:
@@ -450,7 +451,7 @@ def _structure(ai, http, url: str | None,
     tableless, doubts = False, []
     try:
         text = _recipe_text(ai, r.text)
-        draft = ai.structure_recipe(text=text)
+        draft = ai.structure_recipe(text=text, servings=servings)
     except AIPaused:
         node = _jsonld(r.text)
         if node is None:
@@ -461,15 +462,15 @@ def _structure(ai, http, url: str | None,
     return draft, fetch_photo(http, photo_url(r.text, str(r.url))), tableless, doubts
 
 
-def make_table(ai, http, text: str, url: str | None = None,
-               pdf: bytes | None = None) -> tuple[CfeTable, bool, list[Doubt]]:
+def make_table(ai, http, text: str, url: str | None = None, pdf: bytes | None = None,
+               servings: int | None = None) -> tuple[CfeTable, bool, list[Doubt]]:
     """"Make the table" for a saved recipe: read its kept PDF, else its web page, else `text` (its saved ingredients
     and steps), then check it against the same. Returns the table, whether `text` stood in for a page that couldn't be
     fetched, and the check's doubts. Raises AIError (AIPaused in free mode), or ValueError when Claude's table doesn't
     check out."""
     fell_back = False
-    if pdf:
-        draft = ai.structure_recipe(pdf=pdf)
+    if pdf:  # for the recipe's own servings: a 4-serving recipe reads the card's 4 column
+        draft = ai.structure_recipe(pdf=pdf, servings=servings)
         table, doubts = check(ai, draft.table, draft.servings, pdf=pdf)
     else:
         if url:
@@ -478,7 +479,7 @@ def make_table(ai, http, text: str, url: str | None = None,
             except httpx.HTTPError:
                 log.warning("could not fetch %s; using the saved recipe", url, exc_info=True)
                 fell_back = True
-        draft = ai.structure_recipe(text=text)
+        draft = ai.structure_recipe(text=text, servings=servings)
         table, doubts = check(ai, draft.table, draft.servings, text=text)
     if validate(table):
         raise ValueError("the table Claude made doesn't check out; try again, or make it by hand with Edit table")
@@ -492,7 +493,7 @@ def process(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf
         if p is None:
             return  # deleted while queued
         try:
-            _ready(store, p, *_structure(ai, http, url, pdf))
+            _ready(store, p, *_structure(ai, http, url, pdf, p.servings))
         except AIPaused:
             p.status, p.error = "waiting", None
         except Exception as e:  # AIError, HTTP, parse: all shown to the reviewer
@@ -506,8 +507,8 @@ def _ready(store: PendingStore, p: Pending, draft: RecipeDraft, photo: bytes | N
            doubts: list[Doubt] = ()) -> None:
     if photo:
         store.save_photo(p.id, photo)
-    if draft.servings is None:
-        draft.servings = 2
+    if draft.servings is None:  # the amounts are Claude's for the servings it names, so only a missing one is filled
+        draft.servings = (p.servings if not tableless else None) or 2
     p.status, p.draft, p.error, p.batch_id, p.tableless = "ready", draft, None, None, tableless
     p.doubts = [d.model_dump() for d in doubts]
 
@@ -527,7 +528,8 @@ def submit_batch(store: PendingStore, ai, pending: list[Pending]) -> bool:
     """Economy: send these PDF imports as one Message Batch and mark them reading; False (nothing changed) when
     Claude is unavailable, so the caller reads them one at a time."""
     try:
-        bid = ai.submit_recipe_batch({p.id: store.pdf_path(p.id).read_bytes() for p in pending})
+        bid = ai.submit_recipe_batch({p.id: store.pdf_path(p.id).read_bytes() for p in pending},
+                                     pending[0].servings if pending else None)  # one upload, one choice
     except AIError:
         log.warning("batch import not accepted; reading one at a time", exc_info=True)
         return False

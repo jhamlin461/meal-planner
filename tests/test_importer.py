@@ -36,8 +36,8 @@ def product(g, name, unit, **kw):
 
 
 class RecordingAI(FakeAI):
-    def structure_recipe(self, text=None, pdf=None, image=None):
-        self.seen = {"text": text, "pdf": pdf}
+    def structure_recipe(self, text=None, pdf=None, image=None, servings=None):
+        self.seen = {"text": text, "pdf": pdf, "servings": servings}
         return super().structure_recipe(text, pdf, image)
 
     def match_ingredients(self, names, products):
@@ -770,3 +770,22 @@ def test_create_generic_refused_name_found_by_grocys_own_match(tmp_path):
                                    location="Pantry", best_before_days=1, g_per_unit=1))
     s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
     assert create_generic(g, ai, httpx.Client(), s, "lime") == held
+
+
+def test_chosen_servings_reach_claude_and_fill_a_missing_count(tmp_path):
+    """Import for 4: Claude is asked for the card's 4 column, and a draft without a count is for 4, not 2."""
+    store = PendingStore(tmp_path)
+    p = store.new("box.pdf", pdf=b"%PDF-4", servings=4)
+    ai = RecordingAI(draft=make_draft([(1, "", "egg")], servings=None))
+    process(store, ai, httpx.Client(), p.id, None, b"%PDF-4")
+    assert ai.seen["servings"] == 4 and store.get(p.id).draft.servings == 4
+    q = store.new("card.pdf", pdf=b"%PDF-2", servings=4)
+    process(store, RecordingAI(draft=make_draft([(1, "", "egg")], servings=2)), httpx.Client(), q.id, None, b"%PDF-2")
+    assert store.get(q.id).draft.servings == 2  # Claude's amounts are for the count it names: never relabelled
+
+
+def test_servings_ask_is_sent_with_the_recipe():
+    from app.ai import _recipe_content
+    content = _recipe_content(pdf=b"%PDF", servings=4)
+    assert content[-1]["text"].startswith("Make it for 4 servings and set servings to 4.")
+    assert "column" not in _recipe_content(pdf=b"%PDF")[-1]["text"]  # no choice: as the recipe says

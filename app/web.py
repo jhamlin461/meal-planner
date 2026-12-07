@@ -1055,7 +1055,8 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                           page_text(r.get("description") or "")])
         try:
             table, fell_back, doubts = make_table(ai, http, text, uf.get("source_url") or None,
-                                                  pdf.read_bytes() if uf.get("source_pdf") and pdf.is_file() else None)
+                                                  pdf.read_bytes() if uf.get("source_pdf") and pdf.is_file() else None,
+                                                  servings=round(base_servings(r)))
         except AIPaused:
             return recipe_page(request, rid, error="The table can be made after the 1st.", status_code=409)
         except (AIError, ValueError) as e:
@@ -1250,16 +1251,21 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         pend = store.all()
         refresh = 5 if any(p.status == "processing" for p in pend) else \
             30 if any(p.status == "reading" for p in pend) else None  # a batch takes minutes: check less often
-        return page(request, "import.html", pending=pend, resume=_resume_day(), refresh=refresh)
+        return page(request, "import.html", pending=pend, resume=_resume_day(), refresh=refresh,
+                    servings=house.flag("import_servings") or "")
 
     @app.post("/import")
-    def import_post(bg: BackgroundTasks, files: list[UploadFile] = File(default=[]), urls: str = Form("")):
-        pdfs = [(store.new(f.filename or "upload.pdf", pdf=data), data) for f in files if (data := f.file.read())]
+    def import_post(bg: BackgroundTasks, files: list[UploadFile] = File(default=[]), urls: str = Form(""),
+                    servings: str = Form("")):
+        n = int(servings) if servings.strip().isdecimal() and 0 < int(servings) <= 99 else None
+        house.set_flag("import_servings", str(n or ""))  # the form starts at the last choice
+        pdfs = [(store.new(f.filename or "upload.pdf", pdf=data, servings=n), data)
+                for f in files if (data := f.file.read())]
         jobs = []
         if not (len(pdfs) >= BATCH_MIN and ai.mode() == "economy" and submit_batch(store, ai, [p for p, _ in pdfs])):
             jobs += [enqueue(store, ai, http, p.id, None, data) for p, data in pdfs]
         for url in filter(None, (u.strip() for u in urls.splitlines())):
-            jobs.append(enqueue(store, ai, http, store.new(url).id, url, None))
+            jobs.append(enqueue(store, ai, http, store.new(url, servings=n).id, url, None))
         bg.add_task(wait, jobs)  # the queue reads them; this only keeps the request's tasks open until it has
         return back("/import")
 
