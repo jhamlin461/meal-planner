@@ -745,3 +745,15 @@ def test_create_generic_made_meanwhile_is_used_not_refused(tmp_path):
     s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
     assert create_generic(g, ai, httpx.Client(), s, "tomato") == ai.made
     assert [p["name"] for p in g.objects("products")].count("tomato") == 1
+
+
+def test_create_generic_with_an_orphan_brands_name_uses_that_brand(tmp_path):
+    """A brand whose generic was deleted still holds its name in Grocy: use it, never create it again."""
+    g = FakeGrocy()
+    bootstrap(g)
+    i = ids(g)
+    gone = g.create("products", {"name": "lime", "qu_id_stock": i.unit["piece"]})
+    brand = g.create("products", {"name": "Limes", "qu_id_stock": i.unit["piece"], "parent_product_id": gone})
+    g.delete("products", gone)
+    s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
+    assert create_generic(g, FakeAI(), httpx.Client(), s, "limes") == brand

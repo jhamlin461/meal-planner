@@ -75,8 +75,8 @@ def _generic_named(grocy, name: str) -> dict | None:
     products = grocy.objects("products")
     named = [p for p in products if p["name"].strip().lower() == name.strip().lower()]
     hit = next((p for p in named if not p.get("parent_product_id")), None) or next(iter(named), None)
-    if hit and hit.get("parent_product_id"):
-        hit = next((p for p in products if str(p["id"]) == str(hit["parent_product_id"])), None)
+    if hit and hit.get("parent_product_id"):  # a brand whose generic was deleted stands for itself: the name is taken
+        hit = next((p for p in products if str(p["id"]) == str(hit["parent_product_id"])), hit)
     return hit
 
 
