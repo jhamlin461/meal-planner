@@ -688,3 +688,25 @@ def test_check_renumbers_claudes_step_ids_like_the_form(tmp_path):
     q = store.new("chicken.pdf", pdf=b"%PDF-c")
     process(store, ai, httpx.Client(), q.id, None, b"%PDF-c")
     assert [o.id for o in store.get(q.id).draft.table.ops] == ["o1", "o2"]
+
+
+def test_imports_queue_in_order_one_at_a_time(monkeypatch):
+    import threading
+    import time as _time
+    from concurrent.futures import wait
+    from app import importer
+    seen, busy, overlap = [], threading.Lock(), []
+
+    def slow(store, ai, http, pid, url, pdf):
+        if not busy.acquire(blocking=False):
+            overlap.append(pid)
+            return
+        _time.sleep(0.02)
+        seen.append(pid)
+        busy.release()
+
+    monkeypatch.setattr(importer, "process", slow)
+    first = [importer.enqueue(None, None, None, f"a{i}", None, b"") for i in range(3)]
+    second = [importer.enqueue(None, None, None, f"b{i}", None, b"") for i in range(2)]  # a later upload waits its turn
+    wait(first + second)
+    assert seen == ["a0", "a1", "a2", "b0", "b1"] and overlap == []

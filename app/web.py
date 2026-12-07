@@ -8,6 +8,7 @@ import mimetypes
 import re
 import threading
 import time
+from concurrent.futures import wait
 from datetime import date, datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 from pathlib import Path
@@ -37,7 +38,7 @@ from app import reminders as rm
 from app.reminders import start_loop
 from app.importer import (BATCH_MIN, FILL_RETRY, IngredientMatch, PendingStore, _ingredient, add_conversion,
                           create_generic,
-                          estimate_amount, estimate_key, make_table, needs_estimate, page_text, process,
+                          estimate_amount, estimate_key, make_table, needs_estimate, page_text, enqueue,
                           propose_matches, put_photo, save_recipe, start_worker, stock_amount_for, submit_batch,
                           to_jpeg)
 from app.mealplan import cook, plan_meal, unplan_meal, week_view
@@ -1243,12 +1244,12 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
     @app.post("/import")
     def import_post(bg: BackgroundTasks, files: list[UploadFile] = File(default=[]), urls: str = Form("")):
         pdfs = [(store.new(f.filename or "upload.pdf", pdf=data), data) for f in files if (data := f.file.read())]
+        jobs = []
         if not (len(pdfs) >= BATCH_MIN and ai.mode() == "economy" and submit_batch(store, ai, [p for p, _ in pdfs])):
-            for p, data in pdfs:
-                bg.add_task(process, store, ai, http, p.id, None, data)
+            jobs += [enqueue(store, ai, http, p.id, None, data) for p, data in pdfs]
         for url in filter(None, (u.strip() for u in urls.splitlines())):
-            p = store.new(url)
-            bg.add_task(process, store, ai, http, p.id, url, None)
+            jobs.append(enqueue(store, ai, http, store.new(url).id, url, None))
+        bg.add_task(wait, jobs)  # the queue reads them; this only keeps the request's tasks open until it has
         return back("/import")
 
     def manual_details(m: dict) -> dict:

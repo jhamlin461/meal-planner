@@ -13,6 +13,7 @@ import socket
 import threading
 import time
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from difflib import get_close_matches
 from html import escape
@@ -494,6 +495,14 @@ def _ready(store: PendingStore, p: Pending, draft: RecipeDraft, photo: bytes | N
         draft.servings = 2
     p.status, p.draft, p.error, p.batch_id, p.tableless = "ready", draft, None, None, tableless
     p.doubts = [d.model_dump() for d in doubts]
+
+
+_QUEUE = ThreadPoolExecutor(1, thread_name_prefix="imports")  # one at a time, first in first out, across uploads
+
+
+def enqueue(store: PendingStore, ai, http, pending_id: str, url: str | None, pdf: bytes | None) -> Future:
+    """Queue process(): imports are read in the order they arrived, even when a second upload comes in mid-way."""
+    return _QUEUE.submit(process, store, ai, http, pending_id, url, pdf)
 
 
 BATCH_MIN = 3  # economy: this many PDFs imported at once go through one Message Batch
