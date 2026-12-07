@@ -366,3 +366,22 @@ def test_review_all_one_refused_recipe_does_not_stop_the_others(env):
     assert r.status_code == 200 and "Refused wasn&#39;t saved. Grocy said: UNIQUE constraint failed: recipes.name" in r.text
     assert [x["name"] for x in g.objects("recipes") if x["name"] in ("Fine", "Refused")] == ["Fine"]
     assert store.get(bad) is not None  # still waiting, to fix and save again
+
+
+def test_review_all_refused_new_product_shows_on_its_row(env):
+    from app.ai import ProductGuess, RecipeDraft
+    from app.grocy import GrocyError
+    from tests.test_web import ready_import
+    g, house, ai, store, c = env
+    t = CfeTable(pre=[], ingredients=[Ingredient(qty=1, unit="", name="odd thing")],
+                 ops=[Op(id="o1", label="Use", inputs=["i0"])])
+    pid = ready_import(store, RecipeDraft(title="Odd", servings=2, steps=["x"], table=t))
+    ai.mode_ = "full"
+    ai.guess = ProductGuess(generic_name="x", is_new_generic=True, stock_unit="g", package_amount=None,
+                            location="Pantry", best_before_days=1, g_per_unit=1)
+    real = g.create
+    g.create = lambda entity, data: (_ for _ in ()).throw(GrocyError("POST /objects/products -> 400", 400, "no")) \
+        if entity == "products" else real(entity, data)
+    r = c.post("/import/all", data={"stock": "1"})
+    assert r.status_code == 200 and "Grocy wouldn&#39;t make a product called &#34;odd thing&#34;: no. Pick one instead." in r.text
+    assert store.get(pid) is not None

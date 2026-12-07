@@ -757,3 +757,16 @@ def test_create_generic_with_an_orphan_brands_name_uses_that_brand(tmp_path):
     g.delete("products", gone)
     s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
     assert create_generic(g, FakeAI(), httpx.Client(), s, "limes") == brand
+
+
+def test_create_generic_refused_name_found_by_grocys_own_match(tmp_path):
+    """Grocy says the name is taken but the lookup didn't match it (a name stored differently): ask Grocy by name."""
+    g = FakeGrocy()
+    bootstrap(g)
+    held = g.create("products", {"name": "lime", "qu_id_stock": ids(g).unit["piece"]})
+    real = g.objects
+    g.objects = lambda entity, **where: [p for p in real(entity, **where) if where or p["id"] != held]  # lookup misses it
+    ai = FakeAI(guess=ProductGuess(generic_name="x", is_new_generic=True, stock_unit="g", package_amount=None,
+                                   location="Pantry", best_before_days=1, g_per_unit=1))
+    s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
+    assert create_generic(g, ai, httpx.Client(), s, "lime") == held

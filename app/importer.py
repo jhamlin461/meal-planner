@@ -867,11 +867,14 @@ def create_generic(grocy, ai, http, settings, name: str, details: dict | None = 
     fields, uf = _product_fields(grocy, g)
     try:
         pid = grocy.create("products", {"name": name, **fields})
-    except GrocyError as e:  # made meanwhile (another Save while Claude was guessing): Grocy names are unique
-        hit = _generic_named(grocy, name) if "UNIQUE" in str(e) else None
+    except GrocyError as e:  # the name is taken: made meanwhile, or held by a product the lookup didn't match
+        if "UNIQUE" not in str(e):
+            raise
+        hit = _generic_named(grocy, name) or next(iter(grocy.objects("products", name=name)), None)  # Grocy's own match
         if hit is None:
             raise
-        return int(hit["id"])
+        parent = hit.get("parent_product_id")  # a brand stands for its generic, while that still exists
+        return int(parent) if parent and grocy.get_object("products", int(parent)) else int(hit["id"])
     grocy.set_userfields("products", pid, uf)
     fill_missing_nutrition(grocy, pid, settings.fdc_api_key, http)
     return pid

@@ -1364,6 +1364,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                 r["product_id"] = create_generic(grocy, ai, http, settings, r["name"])
             except (ValueError, AIError) as e:
                 r["error"] = str(e)
+            except GrocyError as e:  # on its row, so it's clear which one; pick a product for it and save again
+                log.warning("review all: no new product for %r", r["name"], exc_info=True)
+                r["error"] = f"Grocy wouldn't make a product called \"{r['name']}\": {e.reason or e}. Pick one instead."
         if any(r["error"] for r in rows):
             return all_page(request, rows, [])
         product = {r["key"]: r["product_id"] for r in rows}
@@ -1449,6 +1452,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                                                        manual_details(row["manual"]) if ai.mode() == "free" else None)
                 except (ValueError, AIError) as e:
                     row["error"] = str(e)
+                except GrocyError as e:  # on its row, as Review all does
+                    log.warning("review: no new product for %r", row["new_name"], exc_info=True)
+                    row["error"] = f"Grocy wouldn't make a product called \"{row['new_name']}\": {e.reason or e}. Pick one instead."
             if i in refused:
                 row["error"] = PACKET_UNIT
             rows.append(row)
