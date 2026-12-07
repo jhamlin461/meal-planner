@@ -340,6 +340,9 @@ main.scan { position: fixed; inset: 0; max-width: none; margin: 0; padding: 0; b
 .scan-stage { position: absolute; inset: 0; overflow: hidden; color: var(--text); --text: #fff; --muted: rgba(255,255,255,.8);
   --line: rgba(255,255,255,.3); color-scheme: dark; }
 .scan-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+/* black until the camera is live: no placeholder or play button flashes first */
+.scan-stage { background: #000; }
+.scan-stage video:not(.live) { opacity: 0; }
 /* Four corners over a dimmed picture; on a read they close in and take the action colour while the frame holds. */
 .scan-frame { --c: 36px; --w: 4px; position: absolute; left: 50%; top: 44%; width: min(80vw, 400px); aspect-ratio: 8 / 5;
   translate: -50% -50%; border-radius: 6px; color: var(--text); box-shadow: 0 0 0 100vmax rgba(0,0,0,.4);

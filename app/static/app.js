@@ -46,6 +46,7 @@ if (video) {
   const sheet = $("sheet"), found = $("found"), manual = $("manual"), photo = $("photo"), fix = $("fix");
   const stage = document.querySelector(".scan-stage"), status = $("scan-status"), tripBtn = $("trip");
   const reader = new ZXingBrowser.BrowserMultiFormatReader();
+  video.addEventListener("playing", () => video.classList.add("live"), { once: true });
   const mode = () => document.querySelector("[name=scan-action]:checked");
   let scanning = null, last = "", lastAt = 0, code = "", item = null, action = "add", turn = 0, retry = null;
 
