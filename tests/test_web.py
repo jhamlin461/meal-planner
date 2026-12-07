@@ -674,8 +674,9 @@ def test_grocy_refusal_says_so_with_its_reason(tmp_path):
     app = create_app(DownGrocy(exc), FakeAI(), httpx.Client(transport=httpx.MockTransport(no_network)), settings,
                      PendingStore(tmp_path / "pending"))
     r = TestClient(app).get("/recipes")
-    assert r.status_code == 502 and "Grocy refused that" in r.text and "nothing was saved" in r.text
-    assert "Grocy said: table chores has no column named x" in r.text and "Grocy is down" not in r.text
+    assert r.status_code == 502 and "Grocy refused that" in r.text and "that change wasn't saved" in r.text
+    assert "Grocy said: table chores has no column named x (to POST /objects/chores)" in r.text  # which request
+    assert "Grocy is down" not in r.text
 
 
 def test_review_packet_ingredient_saves_its_measured_amount(env):

@@ -291,6 +291,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
     templates = Jinja2Templates(env=env)
     plan_lock = threading.Lock()  # plan add/remove, Bought, Cooked it, list rebuild: never interleaved or repeated
     last_picks: dict[date, list[dict]] = {}  # latest suggestions per week, until accepted or dismissed
+    review_all_lock = threading.Lock()  # one Review all Save at a time (it takes a while: Claude per ingredient)
     save_lock = threading.Lock()  # ponytail: one lock for all import saves; they are rare and per-household
     measure_lock = threading.Lock()  # one measure fill at a time, so no product is asked about twice
     measure_tried: dict[int, float] = {}  # product id -> when Claude last gave no usable measure for it
@@ -320,8 +321,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
     async def grocy_down(request: Request, exc: Exception):
         status = getattr(exc, "status", None)
         if status is not None and 400 <= status < 500:  # Grocy answered and said no: nothing was saved
-            log.warning("Grocy refused: %s", exc)
-            return page(request, "down.html", 502, refused=getattr(exc, "reason", "") or str(exc))
+            log.warning("Grocy refused: %s", exc, exc_info=exc)  # with the trace: which step asked
+            return page(request, "down.html", 502, refused=getattr(exc, "reason", "") or str(exc),
+                        call=str(exc).split(" -> ")[0] if " -> " in str(exc) else "")
         log.warning("Grocy unavailable: %s", exc)
         return page(request, "down.html", 503)
 
@@ -1339,7 +1341,12 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
 
     def review_all_submit(request: Request, form):
         """Save every waiting recipe with the products picked; an ingredient with none gets a new product. With
-        stock=1, each recipe's ingredients are then added to Inventory as its meal kit."""
+        stock=1, each recipe's ingredients are then added to Inventory as its meal kit. One at a time: a second tap
+        while the first is still saving waits, then finds the recipes already saved."""
+        with review_all_lock:
+            return _review_all(request, form)
+
+    def _review_all(request: Request, form):
         ready = [p for p in store.all() if p.status == "ready"]
         if not ready:
             return back("/import")
@@ -1371,6 +1378,9 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
                                               p.doubts))
                 except ValueError as e:
                     errors.append(f"{p.draft.title}: {e}")
+                except GrocyError as e:  # the rest still save; this one stays waiting
+                    log.warning("review all: %s not saved", p.draft.title, exc_info=True)
+                    errors.append(f"{p.draft.title} wasn't saved. Grocy said: {e.reason or e}")
         msg = f"Saved {len(saved)} recipe{'s' if len(saved) != 1 else ''}."
         if saved and form.get("stock") == "1":
             added, short = 0, []

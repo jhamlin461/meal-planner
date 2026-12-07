@@ -344,3 +344,13 @@ def test_reassign_from_chores_and_today(hv):
     house.save_reminder(house.reminder(f"chore:{cid}"))  # remind_at 09:00 default; Today shows it once fired
     today = c.get("/", cookies={"who": "kitchen"}).text
     assert f'action="/home/chores/{cid}/reassign"' in today
+
+
+def test_saving_who_replaces_a_waiting_reassign(hv):
+    g, house, c, (pa, a), (pb, b) = hv
+    c.post("/home/chores/new", data={"name": "Mop", "schedule": "daily", "who": str(pa), "remind_at": "09:00"})
+    (ch,) = g.objects("chores")
+    c.post(f"/home/chores/{ch['id']}/reassign", data={"who": str(pb)})
+    assert g.chores_status()[0]["next_execution_assigned_to_user_id"] == b
+    c.post(f"/home/chores/{ch['id']}", data={"name": "Mop", "schedule": "daily", "who": str(pa), "remind_at": "09:00"})
+    assert g.chores_status()[0]["next_execution_assigned_to_user_id"] == a  # the edit's Who wins

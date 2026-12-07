@@ -727,3 +727,21 @@ def test_create_generic_with_a_brands_name_uses_its_generic(tmp_path):
     details = {"generic": "Daisy Sour Cream", "stock_unit": "g", "package_amount": None, "location": "Pantry",
                "category": "food"}
     assert create_generic(g, ai, httpx.Client(), s, "Daisy sour cream", details) == generic  # free mode's form too
+
+
+def test_create_generic_made_meanwhile_is_used_not_refused(tmp_path):
+    """Two Saves at once: the other made the product while Claude was guessing; Grocy refuses the second create."""
+    g = FakeGrocy()
+    bootstrap(g)
+    guess = ProductGuess(generic_name="x", is_new_generic=True, stock_unit="g", package_amount=None,
+                         location="Pantry", best_before_days=1, g_per_unit=1)
+
+    class Racing(FakeAI):
+        def guess_product(self, info, generics, locations, image=None):
+            self.made = g.create("products", {"name": "tomato", "qu_id_stock": ids(g).unit["g"]})
+            return guess
+
+    ai = Racing()
+    s = Settings("", "", "", "KEY", None, 6, tmp_path, 3)
+    assert create_generic(g, ai, httpx.Client(), s, "tomato") == ai.made
+    assert [p["name"] for p in g.objects("products")].count("tomato") == 1

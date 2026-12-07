@@ -342,3 +342,27 @@ def test_review_all_together_saves_and_adds_every_kit(env):
     rids = {int(x["id"]) for x in g.objects("recipes") if x["name"] in ("Herby pork chops", "Rice bowl")}
     assert set(kits(g, house)) == rids  # each recipe's ingredients kept for it
     assert kits(g, house)[next(i for i in rids if g.get_object("recipes", i)["name"] == "Rice bowl")][chops] == 1
+
+
+def test_review_all_one_refused_recipe_does_not_stop_the_others(env):
+    from app.ai import RecipeDraft
+    from app.grocy import GrocyError
+    from tests.test_web import ready_import
+    g, house, ai, store, c = env
+    product(g, "pork chops", "piece")
+    t = CfeTable(pre=[], ingredients=[Ingredient(qty=1, unit="", name="pork chops")],
+                 ops=[Op(id="o1", label="Sear", inputs=["i0"])])
+    bad = ready_import(store, RecipeDraft(title="Refused", servings=2, steps=["x"], table=t), age=20)
+    ready_import(store, RecipeDraft(title="Fine", servings=2, steps=["x"], table=t), age=10)
+    real = g.create
+
+    def create(entity, data):
+        if entity == "recipes" and data.get("name") == "Refused":
+            raise GrocyError("POST /objects/recipes -> 400", 400, "UNIQUE constraint failed: recipes.name")
+        return real(entity, data)
+
+    g.create = create
+    r = c.post("/import/all", data={"stock": "1"})
+    assert r.status_code == 200 and "Refused wasn&#39;t saved. Grocy said: UNIQUE constraint failed: recipes.name" in r.text
+    assert [x["name"] for x in g.objects("recipes") if x["name"] in ("Fine", "Refused")] == ["Fine"]
+    assert store.get(bad) is not None  # still waiting, to fix and save again

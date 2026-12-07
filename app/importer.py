@@ -30,6 +30,7 @@ from pypdf import PdfReader
 from app.ai import AIError, AIPaused, Doubt, RecipeDraft, TableCheck
 from app.barcode import _generic_named, _generics, _product_fields, create_manual, generic_choices
 from app.cfe import CfeTable, Ingredient, line_text, validate
+from app.grocy import GrocyError
 from app.nutrition import fill_missing_nutrition
 from app.qty import is_packaging, normalize_unit, parse_qty, to_stock_amount
 from app.inventory import places
@@ -864,7 +865,13 @@ def create_generic(grocy, ai, http, settings, name: str, details: dict | None = 
         return int(hit["id"])
     g = ai.guess_product({"name": name}, generic_choices(grocy), list(places(grocy)))
     fields, uf = _product_fields(grocy, g)
-    pid = grocy.create("products", {"name": name, **fields})
+    try:
+        pid = grocy.create("products", {"name": name, **fields})
+    except GrocyError as e:  # made meanwhile (another Save while Claude was guessing): Grocy names are unique
+        hit = _generic_named(grocy, name) if "UNIQUE" in str(e) else None
+        if hit is None:
+            raise
+        return int(hit["id"])
     grocy.set_userfields("products", pid, uf)
     fill_missing_nutrition(grocy, pid, settings.fdc_api_key, http)
     return pid

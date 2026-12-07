@@ -77,6 +77,7 @@ def chore_fields(form, people: list[Person]) -> tuple[dict, dict]:
     else:
         raise ValueError("Pick how often it repeats")
     who = form.get("who") or "turns"
+    row["rescheduled_next_execution_assigned_to_user_id"] = None  # Who saved here replaces a Reassign still waiting
     if who == "turns":
         row |= rotation(people)
     else:
