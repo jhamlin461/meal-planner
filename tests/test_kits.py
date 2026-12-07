@@ -418,3 +418,18 @@ def test_review_all_explains_a_table_it_cannot_fix(env):
     r = c.post("/import/all", data={"stock": "0"})
     assert "Odd chops wasn&#39;t saved:" in r.text and "Open Review alone to fix its table." in r.text
     assert "o2 has no inputs" not in r.text  # plain words, not the check's ids
+
+
+def test_cooked_it_on_the_recipe_page_takes_the_servings_shown(env):
+    g, house, _, _, c = env
+    rid, p = chops_recipe(g)  # 2 chops for its 2 servings
+    g.add_stock(p["chops"], 10, date.today(), ids(g).location["Fridge"])
+    html = c.get(f"/recipes/{rid}?servings=4").text
+    assert f'action="/recipes/{rid}/cook"' in html and '<input type="hidden" name="servings" value="4">' in html
+    r = c.post(f"/recipes/{rid}/cook", data={"servings": 4}, follow_redirects=False)
+    msg = parse_qs(urlsplit(r.headers["location"]).query)["msg"][0]
+    assert msg.startswith("Took what 4 servings use out of your stock.") and "short on" in msg  # no sauce in stock
+    assert sum(e["amount"] for e in g.stock[p["chops"]]) == 6  # 4 chops for 4 servings
+    again = c.post(f"/recipes/{rid}/cook", data={"servings": 4}, follow_redirects=False)  # a second tap
+    assert "Already taken out" in parse_qs(urlsplit(again.headers["location"]).query)["msg"][0]
+    assert sum(e["amount"] for e in g.stock[p["chops"]]) == 6

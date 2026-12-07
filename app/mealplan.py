@@ -63,25 +63,29 @@ def unplan_meal(grocy, entry_id: int, settings, today: date | None = None, house
 
 
 def cook(grocy, entry_id: int, house=None) -> list[str]:
-    """Take the recipe's ingredients out of stock (its meal kit first, see inventory.use); the names of those short."""
-    from app.inventory import stock_lines, use  # inventory -> today -> mealplan
+    """Mark the planned meal cooked and take its ingredients out of stock (take_out); the names of those short."""
     entry = grocy.get_object("meal_plan", entry_id)
     if entry is None or entry.get("type") != "recipe" or int(float(entry.get("done") or 0)):
         return []
-    rid = int(entry["recipe_id"])
-    recipe = grocy.get_object("recipes", rid) or {}
-    factor = float(entry["recipe_servings"]) / base_servings(recipe)
+    grocy.update("meal_plan", entry_id, {"done": 1})  # first: a retry after a failed consume must not deduct twice
+    return take_out(grocy, int(entry["recipe_id"]), float(entry["recipe_servings"]), house)
+
+
+def take_out(grocy, rid: int, servings: float, house=None) -> list[str]:
+    """Take what `servings` of the recipe use out of stock (its meal kit first, see inventory.use); the names of
+    those short. The caller makes sure it happens once."""
+    from app.inventory import stock_lines, use  # inventory -> today -> mealplan
+    factor = servings / base_servings(grocy.get_object("recipes", rid) or {})
     names = {int(p["id"]): p["name"] for p in grocy.objects("products")}
     needs: dict[int, float] = {}
     for line in stock_lines(grocy, rid, factor)[0]:  # what adding it to inventory books; a product can repeat
         needs[line["pid"]] = needs.get(line["pid"], 0.0) + line["amount"]
-    grocy.update("meal_plan", entry_id, {"done": 1})  # first: a retry after a failed consume must not deduct twice
     short = []
     for pid, need in needs.items():
         try:
             took, failed = use(grocy, house, pid, need, rid)[0], False
         except (GrocyError, httpx.HTTPError):
-            log.warning("cook %s: consume of product %s failed", entry_id, pid, exc_info=True)
+            log.warning("cooking recipe %s: consume of product %s failed", rid, pid, exc_info=True)
             took, failed = 0.0, True
         if failed or need - took > 1e-6:  # either way the pantry needs a look
             short.append(names.get(pid, str(pid)))

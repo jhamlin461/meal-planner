@@ -41,7 +41,7 @@ from app.importer import (BATCH_MIN, FILL_RETRY, IngredientMatch, PendingStore, 
                           estimate_amount, estimate_key, make_table, needs_estimate, page_text, enqueue, tidy,
                           propose_matches, put_photo, save_recipe, start_worker, stock_amount_for, submit_batch,
                           to_jpeg)
-from app.mealplan import cook, plan_meal, unplan_meal, week_view
+from app.mealplan import cook, plan_meal, take_out, unplan_meal, week_view
 from app.qty import is_packaging, parse_qty
 from app.nutrition import recipe_macros
 from app.inventory import (add_place, best_before, clear_stock, default_place, free_stock, kits, move_family, places,
@@ -1563,6 +1563,24 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         with plan_lock:
             unplan_meal(grocy, entry_id, settings, house=house)
         return back(f"/plan?week={week}")
+
+    @app.post("/recipes/{rid}/cook")
+    def recipe_cook(rid: int, servings: int = Form(ge=1)):
+        """Cooked it from the recipe page: take what the servings shown use out of stock. A second tap within two
+        minutes (the page reposted) takes nothing more."""
+        recipe_or_404(rid)
+        now = datetime.now()
+        with plan_lock:
+            last = house.flag(f"cooked:{rid}")
+            if last and now - datetime.fromisoformat(last) < timedelta(minutes=2):
+                msg, short = "Already taken out of your stock a moment ago.", []
+            else:
+                house.set_flag(f"cooked:{rid}", now.isoformat())
+                short = take_out(grocy, rid, servings, house)
+                msg = f"Took what {servings} serving{'s' if servings != 1 else ''} use out of your stock."
+        if short:
+            msg += f" You were short on {', '.join(short)}, so check those in Inventory."
+        return back(f"/recipes/{rid}?" + urlencode({"servings": servings, "msg": msg}))
 
     @app.post("/plan/{entry_id}/cook")
     def plan_cook(entry_id: int):

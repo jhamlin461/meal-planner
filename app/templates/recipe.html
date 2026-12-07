@@ -53,6 +53,12 @@
 {% endif %}
 </div>
 <div class="recipe-side">
+<h2>Cooked it</h2>
+<form class="card" method="post" action="/recipes/{{ r.id }}/cook">
+  <input type="hidden" name="servings" value="{{ servings }}">
+  <p class="muted">Takes what {{ servings }} serving{{ "s" if servings != 1 }} use out of your stock, the meal kit first. Cooked from the plan? Tap Cooked it there instead.</p>
+  <div class="card-actions"><button class="btn btn-primary">{{ icon("check") }}Cooked it</button></div>
+</form>
 <h2>Add to plan</h2>
 <form class="card" method="post" action="/recipes/{{ r.id }}/plan">
   <div class="fields">
