@@ -106,6 +106,8 @@ def walmart_items(grocy, shortfall: dict[int, float]) -> tuple[list[tuple[str, i
         if product is None:
             continue  # product deleted since the list was built
         uf = grocy.userfields("products", pid)
+        if not uf.get("walmart_item_id") and product.get("parent_product_id"):  # links are kept on the generic
+            uf = grocy.userfields("products", int(product["parent_product_id"]))
         if uf.get("walmart_item_id"):
             pkg = float(uf["package_amount"]) if uf.get("package_amount") else None
             cart.append((str(uf["walmart_item_id"]), packages_needed(amount, pkg)))

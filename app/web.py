@@ -52,6 +52,7 @@ from app.shopping import base_servings, rebuild_lists, walmart_items
 from app.suggest import suggest, user_recipes
 from app.today import expiring, summary, today_view
 from app.walmart import cart_url, packages_needed, parse_item_id, refine, search_url
+from app.walmart import query as walmart_query
 
 HERE = Path(__file__).parent
 UPLOAD_MAX = 10 * 1024 * 1024  # a recipe photo from the phone
@@ -1490,7 +1491,7 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
         cart, rest = walmart_items(grocy, todo)
         return page(request, "shopping.html", lists=lists, bad=bad,
                     cart_link=cart_url(cart, settings.walmart_store_id) if cart else None,
-                    rest=[{"id": p["id"], "name": p["name"], "url": search_url(p["name"])} for p in rest])
+                    rest=[{"id": p["id"], "name": p["name"], "url": f"/products/{p['id']}/walmart/search"} for p in rest])
 
     @app.post("/shopping/{row_id}/toggle")
     def shopping_toggle(row_id: int):
@@ -1531,15 +1532,30 @@ def create_app(grocy, ai, http: httpx.Client, settings: Settings, store: Pending
             return back("/shopping")
 
     @app.post("/products/{pid}/walmart")
-    def product_walmart(pid: int, link: str = Form()):
-        if grocy.get_object("products", pid) is None:
+    def product_walmart(pid: int, link: str = Form(), back_to: str = Form("", alias="back")):
+        p = grocy.get_object("products", pid)
+        if p is None:
             raise HTTPException(404, "No such product")
         item = parse_item_id(link)
+        if back_to == "inventory":
+            done = "/inventory?" + urlencode({"msg": "Saved. Its Walmart item goes in the cart from now on." if item else
+                                              "That does not look like a Walmart item link or number. Copy the link "
+                                              "from the item's page on walmart.com."})
+        else:
+            done = "/shopping" if item else "/shopping?bad=1"
         if item is None:
-            return back("/shopping?bad=1")
-        grocy.set_userfields("products", pid, {"walmart_item_id": item})
-        refine(grocy, ai, http, pid, link, item)
-        return back("/shopping")
+            return back(done)
+        gen = int(p.get("parent_product_id") or pid)  # on the generic: every brand of it shares the Walmart item
+        grocy.set_userfields("products", gen, {"walmart_item_id": item})
+        refine(grocy, ai, http, gen, link, item)
+        return back(done)
+
+    @app.get("/products/{pid}/walmart/search")
+    def product_walmart_search(pid: int):
+        p = grocy.get_object("products", pid)
+        if p is None:
+            raise HTTPException(404, "No such product")
+        return back(search_url(walmart_query(grocy, p)))
 
     @app.get("/api/expiring")
     def api_expiring():

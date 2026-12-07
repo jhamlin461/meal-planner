@@ -898,7 +898,7 @@ def test_shopping_lists_unmapped_products_with_search_link(env):
     _, rid = flour_recipe(g)
     c.post("/plan", data={"day": _future_day(1).isoformat(), "section": "Dinner", "recipe_id": rid})
     html = c.get("/shopping").text
-    assert "Still to add on Walmart" in html and "walmart.com/search?q=Flour" in html
+    assert "Still to add on Walmart" in html and "/walmart/search" in html
     assert "Open Walmart cart" not in html
 
 
@@ -1289,7 +1289,7 @@ def test_running_low_in_walmart_cart(env):
     c.post("/shopping/extra", data={"name": "candles"})
     html = c.get("/shopping").text
     assert html.index("<h2>Meal plan</h2>") < html.index("<h2>Running low</h2>") < html.index("<h2>Extras</h2>")
-    assert "addToCart?items=777" in html and "walmart.com/search?q=Dish+soap" in html
+    assert "addToCart?items=777" in html and f"/products/{soap}/walmart/search" in html
     low = ids(g).list["Running low"]
     assert sorted((r["product_id"], r["amount"]) for r in g.objects("shopping_list", shopping_list_id=low)) == \
         [(bags, 1), (soap, 1)]
@@ -2266,7 +2266,7 @@ def test_product_on_both_lists_shown_once_with_combined_amount(env):
     assert html.count('shop-name">Flour') == 1
     rows = [r for n in ("Meal plan", "Running low") for r in g.objects("shopping_list", shopping_list_id=ids(g).list[n])]
     assert [(r["product_id"], r["amount"]) for r in rows] == [(pid, 350)]  # 300 to cook + 150 to keep - 100 in stock
-    assert "Open Walmart cart" not in html and html.count("walmart.com/search?q=Flour") == 1
+    assert "Open Walmart cart" not in html and html.count("/walmart/search") == 1
 
 
 def test_combined_need():
@@ -2283,3 +2283,27 @@ def test_plan_has_cook_from_stock_action(env):
     ai.mode_ = "free"
     r = c.post("/plan/suggest", data={"week": monday.isoformat(), "from_stock": "1"})
     assert "Accept" in r.text and "You have everything" in r.text and ' style="' not in r.text
+
+
+def test_walmart_for_another_stores_brand(env):
+    from urllib.parse import parse_qs, unquote_plus as unquote, urlsplit
+    from app.shopping import walmart_items
+    g, _, _, c, _ = env
+    milk = product(g, "whole milk", "ml")
+    kroger = product(g, "Kroger Vitamin D Whole Milk", "ml", parent_product_id=milk)
+    g.set_userfields("products", kroger, {"package_amount": 3785})
+    r = c.get(f"/products/{kroger}/walmart/search", follow_redirects=False)
+    assert parse_qs(urlsplit(r.headers["location"]).query)["q"] == ["whole milk 128 fl oz"]  # no other store's brand
+    assert parse_qs(urlsplit(c.get(f"/products/{milk}/walmart/search", follow_redirects=False)
+                             .headers["location"]).query)["q"] == ["whole milk"]  # no size known: just what it is
+    r = c.post(f"/products/{kroger}/walmart", data={"link": "https://www.walmart.com/ip/Milk/10450114", "back": "inventory"},
+               follow_redirects=False)
+    assert r.headers["location"].startswith("/inventory?") and "Saved" in unquote(r.headers["location"])
+    assert g.userfields("products", milk)["walmart_item_id"] == "10450114"  # shared by every brand of whole milk
+    assert not g.userfields("products", kroger).get("walmart_item_id")
+    assert walmart_items(g, {kroger: 100})[0] == [("10450114", 1)]
+    r = c.post(f"/products/{kroger}/walmart", data={"link": "nope", "back": "inventory"}, follow_redirects=False)
+    assert "does not look like" in unquote(r.headers["location"])
+    g.add_stock(kroger, 1000, None, None)
+    inv = c.get("/inventory").text
+    assert f'href="/products/{kroger}/walmart/search"' in inv and f'action="/products/{kroger}/walmart"' in inv

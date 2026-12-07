@@ -46,6 +46,20 @@ def search_url(name: str) -> str:
     return "https://www.walmart.com/search?" + urlencode({"q": name})
 
 
+def query(grocy, product: dict) -> str:
+    """What to search Walmart for: what the item is (its generic's name, so another store's brand is left out) and
+    this product's size in the words Walmart's listings use ("whole milk 128 fl oz")."""
+    from app.measure import stock_unit  # lazy: measure imports modules that import this one
+    parent = grocy.get_object("products", int(product["parent_product_id"])) if product.get("parent_product_id") else None
+    pkg = _num(grocy.userfields("products", int(product["id"])).get("package_amount"))
+    size = ""
+    if pkg and pkg > 0:
+        unit = stock_unit(grocy, product)
+        n, word = {"g": (pkg / 28.35, "oz"), "ml": (pkg / 29.57, "fl oz"), "piece": (pkg, "count")}.get(unit, (0, ""))
+        size = f" {round(n)} {word}" if round(n) >= 1 else ""
+    return (parent or product)["name"] + size
+
+
 def slug_text(link: str) -> str:
     """The product words of an item URL's slug; empty for a bare item number."""
     m = re.search(r"/ip/([^/?#]+)/\d+", urlparse(link.strip() if "://" in link else f"https://{link.strip()}").path)

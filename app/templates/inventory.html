@@ -34,6 +34,16 @@
       </span>
     </form>
 {%- endmacro %}
+{% macro walmart(r) %}
+    <form class="inline" method="post" action="/products/{{ r.pid }}/walmart"><input type="hidden" name="back" value="inventory">
+      <label for="walmart-{{ r.pid }}-{{ r.loc }}">Walmart item</label>
+      <a class="btn" href="/products/{{ r.pid }}/walmart/search" target="_blank" rel="noreferrer">Find on Walmart</a>
+      <span class="inline-group grow">
+        <input class="grow" id="walmart-{{ r.pid }}-{{ r.loc }}" name="link" placeholder="Paste Walmart link" required>
+        <button class="btn">Save link</button>
+      </span>
+    </form>
+{%- endmacro %}
 {% macro wipe(r) %}
     <form class="inline" method="post" action="/inventory/{{ r.pid }}/clear">{{ keep() }}
       <p class="muted">You have none left. It stays known, so scanning it again fills in the details, and it can still go on the shopping list.</p>
@@ -113,6 +123,7 @@
     {{ move(r, "/pantry/%s/move" % r.pid) }}
     {{ keep_at_least(r) }}
     {{ measure_in(r) }}
+    {{ walmart(r) }}
     {{ wipe(r) }}
   </details>
   </div>
@@ -124,6 +135,7 @@
     {% if r.amount > 0 %}{{ move(r, "/home/supplies/%s/move" % r.pid) }}{% endif %}
     {{ keep_at_least(r) }}
     {{ measure_in(r) }}
+    {{ walmart(r) }}
     {{ wipe(r) }}
   </details>
   </div>
